@@ -643,6 +643,30 @@
       ],
       "takeover": false,
       "tested": false
+    },
+    {
+      "devices": [
+        "m55xq"
+      ],
+      "images": [
+        "24C69",
+        "24B156",
+        "24A446"
+      ],
+      "label": "Galaxy M55 / F55 / C55 (SM-M558, SM7450)",
+      "models": [
+        "SM-M558"
+      ],
+      "name": "galaxy-m55",
+      "note": "Experimental Samsung Galaxy M55 (SM-M558* / m55xq, SM7450 / Adreno 644): defaults to 720x1600@2x at 60 Hz (hardware-upscaled to the 1080x2400 panel) in hosted mode with Treble bridges and Adreno 644 Turnip patches. Boot, touch, GPU rendering and in-place return to One UI are not yet verified on hardware; takeover is not enabled by default.",
+      "platforms": [
+        "taro"
+      ],
+      "socs": [
+        "SM7450"
+      ],
+      "takeover": false,
+      "tested": false
     }
   ],
   "images": [

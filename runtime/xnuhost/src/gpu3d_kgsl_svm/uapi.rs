@@ -307,6 +307,17 @@ pub struct ProbeInfo {
 
 impl ProbeInfo {
     /// Serializes this device's MSM capset into `struct virgl_renderer_capset_drm` wire bytes.
+    /// Chip ID advertised to Turnip in both the MSM capset and `MSM_PARAM_CHIP_ID`.
+    /// Turnip matches FD644 (Adreno 644, `0x0606_0201`) and FD730 (`0x0703_0001`) by their exact revision
+    /// (`chip_id_mask = 0`), not by the `& !0xff` base or a numeric GPU ID. Keep the masked identity on all other chips.
+    pub fn capset_chip_id(&self) -> u64 {
+        if matches!(self.raw_chip_id, 0x0606_0201 | 0x0703_0001) {
+            self.raw_chip_id
+        } else {
+            self.chip_id
+        }
+    }
+
     pub fn encode_capset(&self, priorities: u32) -> [u8; CAPSET_SIZE] {
         let mut out = [0u8; CAPSET_SIZE];
         le::put_u32(&mut out, cap::WIRE_FORMAT_VERSION, 2);
@@ -323,10 +334,7 @@ impl ProbeInfo {
         le::put_u32(&mut out, cap::GPU_ID, self.gpu_id);
         le::put_u32(&mut out, cap::GMEM_SIZE, self.gmem_size);
         le::put_u64(&mut out, cap::GMEM_BASE, self.gmem_base);
-        // Turnip matches FD730 by its exact revision, not a numeric GPU ID.
-        // Keep the existing capset identity on all other chips.
-        let capset_chip_id = if self.raw_chip_id == 0x0703_0001 { self.raw_chip_id } else { self.chip_id };
-        le::put_u64(&mut out, cap::CHIP_ID, capset_chip_id);
+        le::put_u64(&mut out, cap::CHIP_ID, self.capset_chip_id());
         le::put_u32(&mut out, cap::MAX_FREQ, 0);
         le::put_u32(&mut out, cap::HIGHEST_BANK_BIT, self.highest_bank_bit);
         le::put_u64(&mut out, cap::UBWC_SWIZZLE, 0);
@@ -828,8 +836,10 @@ mod tests {
     }
 
     #[test]
-    fn capset_preserves_only_the_known_fd730_revision() {
+    fn capset_preserves_only_known_fd644_and_fd730_revisions() {
         for (gpu_id, chip_id, raw_chip_id, advertised) in [
+            (644, 0x0606_0200, 0x0606_0201, 0x0606_0201),
+            (644, 0x0606_0200, 0x0606_0202, 0x0606_0200),
             (730, 0x0703_0000, 0x0703_0001, 0x0703_0001),
             (730, 0x0703_0000, 0x0703_0002, 0x0703_0000),
             (750, 0x4305_1400, 0x4305_1401, 0x4305_1400),
@@ -839,6 +849,7 @@ mod tests {
             let bytes = info.encode_capset(1);
             assert_eq!(le::u32(&bytes, cap::GPU_ID), gpu_id);
             assert_eq!(le::u64(&bytes, cap::CHIP_ID), advertised);
+            assert_eq!(info.capset_chip_id(), advertised);
         }
     }
 
