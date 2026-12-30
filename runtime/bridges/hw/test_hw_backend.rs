@@ -131,7 +131,8 @@ fn host_device() {
                     || v.starts_with("ONEIOS_PROACTIVE_RECLAIM=")
                     || v.starts_with("ONEIOS_CPU_PIN_CORE_CTL=")
                     || v.starts_with("ONEIOS_CPU_ALL_P=")
-                    || v.starts_with("ONEIOS_WIFI_CELL_IF_NO_WIFI="),
+                    || v.starts_with("ONEIOS_WIFI_CELL_IF_NO_WIFI=")
+                    || v.starts_with("ONEIOS_A6XX_FEEDBACK_PRIM_MODE="),
                 "{v}"
             );
         }
@@ -906,7 +907,7 @@ fn automatic_profile_similar_base_and_hardware_facts() {
     tmp.put("razr/sys/class/drm/card0-DSI-1/modes", "1080x2640\n");
     tmp.put("razr/sys/class/drm/card0-DSI-2/status", "connected\n");
     tmp.put("razr/sys/class/drm/card0-DSI-2/modes", "720x748\n");
-    let razr_props = phone(&tmp, "razr", "motorola razr", "arcfox", "taro2", "SM7450", "QTI");
+    let razr_props = phone(&tmp, "razr", "motorola razr", "arcfox", "taro2", "SM7550", "QTI");
     let (_, razr_facts, _) = host_choose("auto", &razr_props, &flip_root).unwrap();
     let razr = razr_facts.automatic_profile(&flip_root).unwrap();
     assert_eq!(razr.form_factor, host_device::FormFactor::FoldFlip);
