@@ -1,0 +1,71 @@
+# Samsung Galaxy M55 (SM-M558B, m55xq, SM7450 / Snapdragon 7 Gen 1 / taro)
+# Record for the port docs; no code reads it. What xnuhost does differently on this phone
+# comes from its row in runtime/bridges/hw/host_device.rs (galaxy-m55, the source of truth).
+#
+# Marks as in docs/s25.md and docs/s23.md: [F] read on a phone or in a source, [I] inferred, [U] unknown until one runs.
+
+[host]
+name = "galaxy-m55"
+label = "Galaxy M55 / F55 / C55 (SM-M558, SM7450)"
+models = ["SM-M558"]                 # Model prefix; codename, SoC and platform must also match
+devices = ["m55xq"]                  # [F] ro.product.device
+socs = ["SM7450"]                    # [F] ro.soc.model (Snapdragon 7 Gen 1, DIWALI soc_id 506)
+platforms = ["taro"]                 # [F] ro.board.platform
+takeover = false                     # Experimental hosted default; opt-in takeover/iKernel unverified
+form = "bar"
+firmware = "BP4A.251205.006.M558BXXS3DZH1" # [F] Android 16 (SDK 36), One UI 8.5 (80500), locked bootloader
+kernel = "5.10.240-android12-9-33505318-abM558BXXS3DZH1" # [F] non-GKI 5.10, /dev/udmabuf absent
+
+[cpu]
+# [F] SM7450 (DIWALI) from live SM-M558B:
+#   4x Cortex-A510 (0xd46) 614.4 - 1804.8 MHz
+#   3x Cortex-A710 (0xd47) 652.8 - 2361.6 MHz
+#   1x Cortex-A710 (0xd47) 768.0 - 2400.0 MHz
+# ARMv9 with hardware PAC/PACG/atomics/FP16/RCpc/BTI/I8MM.
+topology = "a710-1 + a710-3 + a510-4"
+nvcpu_default = 8
+isa = "armv9.0"
+pac = true
+lse = true
+rcpc = true
+
+[memory]
+# [F] live SM-M558B: MemTotal 7231776 kB (~8 GB LPDDR), SwapTotal 8388604 kB.
+mem_total_gb = 7.2
+swap_gb = 0
+
+[gpu]
+# [F] Adreno644v1 (OF compatible qcom,adreno-gpu-a662), freqs 443/285/230 MHz, /dev/kgsl-3d0, /dev/dri/card0+renderD128,
+# /dev/dma_heap/system present, /dev/udmabuf absent.
+# [I] sysfs chipid is absent on this 5.10 kernel; KGSL devinfo raw_chip_id is 0x0606_0201 (FD644) on Honor 90 SM7450.
+chip_name = "Adreno 644 v1"
+kgsl_device = "/dev/kgsl-3d0"
+dri_device = "/dev/dri/card0+renderD128"
+backend = "auto"
+udmabuf = "[F] /dev/udmabuf absent; gpu=auto uses KGSL-SVM or 2D fallback"
+
+[panel]
+# [F] /sys/class/drm/card0-DSI-1/modes reports 1080x2400x60cmd and 1080x2400x120cmd (no 90 Hz mode).
+# Default guest render target is 720x1600 @2x (360x800 pt, exact 2:3 ratio) at 60 Hz for lower GPU load.
+native_resolution = "1080x2400"
+render_resolution = "720x1600"
+render_scale = 2
+refresh_hz = 60
+fallback = "1080x2400@120"
+modes_hz = "120/60"
+max_brightness = 4095
+
+[input]
+# [F] event0=gpio-keys, event2=pmic_pwrkey, event3=pmic_resin, event8=sec_touchscreen (MT Protocol B, 0..1079 x 0..2399).
+touch = "sec_touchscreen"
+side_keys = "gpio-keys / pmic_pwrkey / pmic_resin"
+
+[peripherals]
+# [F] HALs observed on SM-M558B; [U] OneiOS bridge operation until booted.
+audio = "[F] audio@7.0, secaudiohalaidl, libpalclient.so; [U] OneiOS playback/mic"
+graphics = "[F] allocator@4.0, mapper@4.0, composer@2.4/3.1"
+wifi_bt = "[F] wifi@1.0..1.5, bt-audio@2.0; [U] OneiOS bridge"
+gnss = "[F] gnss@2.1, vendor.qti.gnss-service (AIDL); [U] OneiOS bridge"
+sensors = "[F] sensors@2.1-multihal; [U] OneiOS bridge"
+vibrator = "[F] vendor.samsung.hardware.vibrator-service (AIDL); [U] OneiOS bridge"
+thermal = "[F] thermal@1.0/2.0, kgsl thermal_pwrlevel; [U] OneiOS trips"

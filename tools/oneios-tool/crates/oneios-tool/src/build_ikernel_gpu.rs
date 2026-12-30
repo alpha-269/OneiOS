@@ -1808,6 +1808,9 @@ mod tests {
                 "0011-turnip-block-emulated-timeline-wait-any.patch",
                 "0012-turnip-count-written-colour-targets.patch",
                 "0013-turnip-read-raw-tables-through-the-texture-unit.patch",
+                "0014-turnip-a6xx-fast-feedback-prim-mode.patch",
+                "0015-turnip-a6xx-gmem-swap.patch",
+                "0016-turnip-a6xx-ir3-sched-ra-tex-burst.patch",
             ]
         );
         for (patch, marker) in patches.iter().zip([
@@ -1824,6 +1827,9 @@ mod tests {
             "vk_sync_type_is_vk_sync_timeline(waits[0].sync->type)",
             "past the last one this draw writes",
             "TU_RAW_WINDOWS",
+            "ONEIOS_A6XX_FEEDBACK_PRIM_MODE",
+            "CHIP >= A7XX && gmem_transfer",
+            "ONEIOS_IR3_TEX_BURST",
         ]) {
             let body = fs::read_to_string(patch).unwrap();
             assert!(body.contains("\nSubject: [PATCH] "), "{}", patch.display());

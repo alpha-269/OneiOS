@@ -14,6 +14,7 @@
 #   SCG13    SCG13 SM8450  Galaxy S22 (au, docs/s22.md)              taro, iKernel with hardware Metal
 #   NX809J   NX809J SM8850 REDMAGIC 11 Pro+ (docs/redmagic.md)       canoe, iKernel with hardware Metal
 #   SM-S906* g0q  SM8450   Galaxy S22+ (docs/s22.md)                Adreno 730, KGSL (kernel 5.10, no udmabuf)
+#   SM-M558* m55xq SM7450  Galaxy M55 (docs/m55.md)                 Adreno 644, KGSL (kernel 5.10, no udmabuf)
 #   SM-S921B e1s s5e9945   Galaxy S24 Exynos (docs/s24-exynos.md)        Xclipse 940, sgpu/amdgpu (iKernel)
 #   SM-A566* a56x s5e8855  Galaxy A56 (docs/a56.md)                      Xclipse 540, amdgpu
 #   SM-A356B a35x s5e8835 Galaxy A35 5G (docs/a35.md)                   Mali-G68 (2D)
@@ -60,6 +61,7 @@ case "$MODEL" in
   [Nn][Xx]809[Jj]) HOST=redmagic-11-pro-plus WANT_DEVICE=NX809J WANT_SOC=SM8850 WANT_BOARD=canoe ;;
   SM-S906*) HOST=s22-plus WANT_DEVICE=g0q WANT_SOC=SM8450 ;;
   SM-S908*) HOST=s22-ultra WANT_DEVICE=b0q WANT_SOC=SM8450 ;;
+  SM-M558*) HOST=galaxy-m55 WANT_DEVICE=m55xq WANT_SOC=SM7450 WANT_BOARD=taro ;;
   SM-S942*|SM-S941*)
     case "$DEVICE:$SOC" in
       m1s:*|*:s5e9965) HOST=s26-exynos WANT_DEVICE=m1s WANT_SOC=s5e9965 ;;
@@ -73,7 +75,7 @@ case "$MODEL" in
   SM-A556*) HOST=a55 WANT_DEVICE=a55x WANT_SOC=s5e8845 ;;
   "Pixel 6 Pro") HOST=pixel-6-pro WANT_DEVICE=raven WANT_SOC=Tensor ;;
   "Mi A3"*) HOST=xiaomi-mi-a3 WANT_DEVICE=laurel_sprout WANT_SOC=SM6125 ;;
-  *) echo "verify-host: unsupported model (need SM-S928, SM-S938, SM-S931, SM-S936, SM-S948, SM-F741, SM-S911, SM-S918, SCG13, NX809J, SM-S906, SM-S908, SM-S942/SM-S941/SC-51G/SCG36, SM-S921B, SM-A566, SM-A556, SM-A356B, Mi A3 or Pixel 6 Pro)" >&2; exit 2 ;;
+  *) echo "verify-host: unsupported model (need SM-S928, SM-S938, SM-S931, SM-S936, SM-S948, SM-F741, SM-S911, SM-S918, SCG13, NX809J, SM-S906, SM-S908, SM-M558, SM-S942/SM-S941/SC-51G/SCG36, SM-S921B, SM-A566, SM-A556, SM-A356B, Mi A3 or Pixel 6 Pro)" >&2; exit 2 ;;
 esac
 if [ "$HOST" = xiaomi-mi-a3 ]; then
   case "$SOC:$BOARD" in
@@ -96,6 +98,9 @@ if [ -r "$R/sys/class/kgsl/kgsl-3d0/device/chipid" ]; then
   cat "$R/sys/class/kgsl/kgsl-3d0/device/chipid" 2>/dev/null || true
 elif [ "$HOST" = s22 ] || [ "$HOST" = redmagic-11-pro-plus ]; then
   echo "kgsl chipid: unavailable (iKernel requires hardware Metal)"
+elif [ "$HOST" = galaxy-m55 ] && [ -r "$R/sys/class/kgsl/kgsl-3d0/gpu_model" ]; then
+  printf 'kgsl chipid: unavailable; gpu_model='
+  cat "$R/sys/class/kgsl/kgsl-3d0/gpu_model" 2>/dev/null || true
 elif [ "$HOST" = a56 ] || [ "$HOST" = a55 ] || [ "$HOST" = s24-exynos ]; then
   # Xclipse (sgpu, the amdgpu UAPI): the render node the A56's fork opened and xnuhost's gpu3d_amdgpu serves when
   # the session asks for 3D. The A55 tries it with gpu=auto on dma-heap RAM (ram-heap=1, docs/a55.md).
