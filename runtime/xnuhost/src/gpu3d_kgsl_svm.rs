@@ -2180,7 +2180,7 @@ impl KgslSvm {
     fn msm_param(&self, c: &mut Context, param: u32) -> u64 {
         match param {
             MSM_PARAM_GPU_ID => u64::from(self.probe.gpu_id),
-            MSM_PARAM_CHIP_ID => self.probe.chip_id,
+            MSM_PARAM_CHIP_ID => self.probe.capset_chip_id(),
             MSM_PARAM_GMEM_SIZE => u64::from(self.probe.gmem_size),
             MSM_PARAM_GMEM_BASE => self.probe.gmem_base,
             MSM_PARAM_VA_START => c.va_slice_base,

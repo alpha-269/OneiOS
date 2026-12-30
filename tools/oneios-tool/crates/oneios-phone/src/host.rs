@@ -660,6 +660,30 @@ pub const TABLE: &[HostDevice] = &[
         env: &["ONEIOS_AUDIO_MMAP=off"],
         takeover: false,
     },
+    HostDevice {
+        name: "galaxy-m55",
+        label: "Galaxy M55 / F55 / C55 (SM-M558, SM7450)",
+        models: &["SM-M558"],
+        devices: &["m55xq"],
+        socs: &["SM7450"],
+        platforms: &["taro"],
+        config: &[
+            "gpu=auto",
+            "panel-fallback=1080x2400@120",
+            "width=720",
+            "height=1600",
+            "scale=2",
+            "hz=60",
+            "session-mode=hosted",
+            "return-graceful-ms=4000",
+            "hw-backend=treble",
+            "hw-backend-fallback=1",
+            "encoder=auto",
+            "boot-args-add=oneios-compile-s=120",
+        ],
+        env: &["ONEIOS_BRIGHT_MAX=4095", "ONEIOS_A6XX_FEEDBACK_PRIM_MODE=overlap"],
+        takeover: false,
+    },
 ];
 
 /// What was read (an empty string: not there).
@@ -772,12 +796,27 @@ pub fn matched(f: &Facts) -> Option<(&'static HostDevice, String)> {
     }) {
         return Some((e, format!("ro.product.model={}", f.model)));
     }
+    // Galaxy M55 (SM7450 / taro) requires the SM-M558* prefix + m55xq + SM7450 + taro together.
+    if let Some(e) = TABLE.iter().find(|e| {
+        e.name == "galaxy-m55"
+            && e.models.iter().any(|m| f.model.len() >= m.len() && f.model[..m.len()].eq_ignore_ascii_case(m))
+            && any_case(e.devices, &f.device)
+            && any_case(e.socs, &f.soc_model)
+            && any_case(e.platforms, &f.platform)
+    }) {
+        return Some((e, format!("ro.product.model={}", f.model)));
+    }
     let candidates = || {
         TABLE.iter().filter(|e| {
             !e.requires_metal()
                 && !matches!(
                     e.name,
-                    "galaxy-s22-plus" | "galaxy-s22-ultra" | "galaxy-a35" | "galaxy-s25-fe" | "galaxy-s24-exynos"
+                    "galaxy-s22-plus"
+                        | "galaxy-s22-ultra"
+                        | "galaxy-a35"
+                        | "galaxy-s25-fe"
+                        | "galaxy-s24-exynos"
+                        | "galaxy-m55"
                 )
         })
     };
@@ -1186,6 +1225,34 @@ mod tests {
             matched(&facts("SM-S731B", "a56x", "s5e8855", "s5e8855")).expect("spoofed A56 falls through to A56");
         assert_eq!(spoof_row.name, "galaxy-a56");
         assert_eq!(spoof_why, "ro.product.device=a56x");
+    }
+
+    #[test]
+    fn galaxy_m55_requires_model_device_soc_and_platform() {
+        let good = facts("SM-M558B", "m55xq", "taro", "SM7450");
+        let (row, why) = matched(&good).expect("Galaxy M55 tuple must match");
+        assert_eq!(row.name, "galaxy-m55");
+        assert_eq!(why, "ro.product.model=SM-M558B");
+        assert!(!row.takeover);
+        assert!(row.config.contains(&"width=720"));
+        assert!(row.config.contains(&"height=1600"));
+        assert!(row.config.contains(&"scale=2"));
+        assert!(row.config.contains(&"hz=60"));
+        assert!(row.config.contains(&"session-mode=hosted"));
+        assert!(row.config.contains(&"boot-args-add=oneios-compile-s=120"));
+        assert_eq!(row.env, &["ONEIOS_BRIGHT_MAX=4095", "ONEIOS_A6XX_FEEDBACK_PRIM_MODE=overlap"]);
+        for (model, device, platform, soc) in [
+            ("SM-M558B", "m55xq", "taro", ""),
+            ("SM-M558B", "m55xq", "", "SM7450"),
+            ("SM-M558B", "", "taro", "SM7450"),
+            ("", "m55xq", "taro", "SM7450"),
+            ("SM-M558B", "m55xq", "kalama", "SM7450"),
+            ("SM-M558B", "m55xq", "taro", "SM8450"),
+            ("REA-NX9", "HNREA", "taro", "SM7450"),
+            ("SM-S906U1", "g0q", "taro", "SM8450"),
+        ] {
+            assert_ne!(matched(&facts(model, device, platform, soc)).map(|(r, _)| r.name), Some("galaxy-m55"));
+        }
     }
 
     /// The strings of `field: &["a", "b"],` (or `field: NONE,`) in one entry of the bridges' Rust table.

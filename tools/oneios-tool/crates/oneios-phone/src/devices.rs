@@ -124,6 +124,7 @@ fn device_note(name: &str) -> Option<&'static str> {
         "galaxy-a35" => Some("Experimental hosted-only Galaxy A35 5G (SM-A356B, Exynos 1380): iOS 16.5 (20F66), 2D display. A contributor reached the lock screen; touch and return to One UI still need verification."),
         "galaxy-a56" => Some("On the Galaxy A56 this app makes and starts iOS 16.5 (20F66), not iOS 27. iOS 16.5 reached the lock screen there only in another fork (Musicalista/OneiOS-A56), and touch did not work there; this app's A56 path has not run on an A56 yet. A return that fails restarts the phone into One UI."),
         "galaxy-s25-fe" => Some("Experimental Galaxy S25 FE (SM-S731* / r13s, Exynos 2400 / s5e9945): offers iOS 27.3 (24C69) and 27.2.1 (24B156) with iKernel settings aligned to the Exynos Galaxy S24 (1080x2340@120 fallback, treble display/haptics, pitch scanout, proactive zram reclaim); hosted XNU stays 2D. Boot, touch, hardware bridges, and in-place return to One UI are not yet verified on an S25 FE. A return that fails restarts the phone into One UI."),
+        "galaxy-m55" => Some("Experimental Samsung Galaxy M55 (SM-M558* / m55xq, SM7450 / Adreno 644): defaults to 720x1600@2x at 60 Hz (hardware-upscaled to the 1080x2400 panel) in hosted mode with Treble bridges and Adreno 644 Turnip patches. Boot, touch, GPU rendering and in-place return to One UI are not yet verified on hardware; takeover is not enabled by default."),
         _ => None,
     }
 }
@@ -266,6 +267,15 @@ mod tests {
         assert_eq!(s23_ultra["tested"], false);
         let note = s23_ultra["note"].as_str().expect("galaxy-s23-ultra note");
         assert!(note.contains("SM-S918U1") && note.contains("24C69") && note.contains("120 Hz"));
+        let m55 =
+            devices.iter().find(|d| d["name"] == "galaxy-m55").expect("the galaxy-m55 host row is in the manifest");
+        assert_eq!(m55["models"], json!(["SM-M558"]));
+        assert_eq!(m55["devices"], json!(["m55xq"]));
+        assert_eq!(m55["socs"], json!(["SM7450"]));
+        assert_eq!(m55["platforms"], json!(["taro"]));
+        assert_eq!(m55["takeover"], false);
+        assert_eq!(m55["tested"], false);
+        assert!(m55["note"].as_str().is_some_and(|n| n.contains("720x1600") && n.contains("Adreno 644")));
         assert_eq!(v["images"].as_array().unwrap().len(), 4);
         assert_eq!(v["images"][0]["build"], "24C69");
     }

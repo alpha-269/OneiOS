@@ -458,7 +458,7 @@ const NONE: &[&str] = &[];
 //     here. Marks as in docs/s25.md: [F] read from the source named, [I] inferred, [U] unknown until a phone shows it.
 // Match strings: the model prefixes and codenames are the phone gates' (scripts/port/verify-host.sh, docs/a56-oneos-fork.md);
 // A SoC or platform is a fallback only when the Android phone identity is incomplete.
-static TABLE: [HostDevice; 27] = [
+static TABLE: [HostDevice; 28] = [
     // The home device. [F] SM-S928*, e3q, SM8650 (verify-host.sh, the OneOS fork's gate); platform pineapple [F] (the
     // stock device tree, qcom/pineapple-v2.dts, docs/hardware.md). Defaults: pen=auto, encoder=auto (below).
     // The model prefix takes every S24 Ultra model number (docs/hardware.md 7h, "The S24 Ultra's models"; the record
@@ -1362,6 +1362,35 @@ static TABLE: [HostDevice; 27] = [
         env: &["ONEIOS_AUDIO_MMAP=off"],
         takeover: false,
     },
+    // Galaxy M55 (SM-M558B, m55xq, SM7450 / DIWALI soc_id 506, taro; docs/m55.md, profiles/host-galaxy-m55-sm7450.toml).
+    // [F] live SM-M558B: kernel 5.10.240 non-GKI (no /dev/udmabuf), Adreno644v1 (qcom,adreno-gpu-a662),
+    // 1080x2400 @ 60/120 Hz (no 90 Hz mode), panel0-backlight max 4095, 7231776 kB RAM, locked bootloader.
+    // Strictly matched on SM-M558* + m55xq + SM7450 + taro so Honor 90 (REA-NX9/HNREA) and SM8450 taro phones stay separate.
+    // Defaults to 720x1600@2x at 60 Hz (2:3 ratio) in hosted mode with Adreno 644 Turnip feedback-prim overlap opt-in.
+    HostDevice {
+        name: "galaxy-m55",
+        label: "Galaxy M55 / F55 / C55 (SM-M558, SM7450)",
+        models: &["SM-M558"],
+        devices: &["m55xq"],
+        socs: &["SM7450"],
+        platforms: &["taro"],
+        config: &[
+            "gpu=auto",
+            "panel-fallback=1080x2400@120",
+            "width=720",
+            "height=1600",
+            "scale=2",
+            "hz=60",
+            "session-mode=hosted",
+            "return-graceful-ms=4000",
+            "hw-backend=treble",
+            "hw-backend-fallback=1",
+            "encoder=auto",
+            "boot-args-add=oneios-compile-s=120",
+        ],
+        env: &["ONEIOS_BRIGHT_MAX=4095", "ONEIOS_A6XX_FEEDBACK_PRIM_MODE=overlap"],
+        takeover: false,
+    },
 ];
 
 /// The table, in match order (the home device first).
@@ -1547,6 +1576,17 @@ pub fn host_match(f: &HostFacts) -> Option<(&'static HostDevice, String)> {
     }) {
         return Some((e, format!("ro.product.model={}", f.model)));
     }
+    // Galaxy M55 (SM7450 / taro) requires the SM-M558* prefix + m55xq + SM7450 + taro together
+    // so Honor 90 (REA-NX9 / HNREA / SM7450) and SM8450 taro phones never select it.
+    if let Some(e) = TABLE.iter().find(|e| {
+        e.name == "galaxy-m55"
+            && e.models.iter().any(|m| f.model.len() >= m.len() && f.model[..m.len()].eq_ignore_ascii_case(m))
+            && any_case(e.devices, &f.device)
+            && any_case(e.socs, &f.soc_model)
+            && any_case(e.platforms, &f.platform)
+    }) {
+        return Some((e, format!("ro.product.model={}", f.model)));
+    }
     let candidates = || {
         TABLE.iter().filter(|e| {
             !matches!(
@@ -1558,6 +1598,7 @@ pub fn host_match(f: &HostFacts) -> Option<(&'static HostDevice, String)> {
                     | "galaxy-s25-fe"
                     | "galaxy-s24-exynos"
                     | "redmagic-11-pro-plus"
+                    | "galaxy-m55"
             )
         })
     };
@@ -1908,6 +1949,34 @@ mod tests {
         assert!(!row.takeover);
         assert!(row.config.contains(&"panel-fallback=1440x3088@120"));
         assert!(row.config.contains(&"pen=auto"));
+    }
+
+    #[test]
+    fn galaxy_m55_requires_model_device_soc_and_platform() {
+        let good = facts("SM-M558B", "m55xq", "taro", "SM7450");
+        let (row, why) = host_match(&good).expect("Galaxy M55 tuple must match");
+        assert_eq!(row.name, "galaxy-m55");
+        assert_eq!(why, "ro.product.model=SM-M558B");
+        assert!(!row.takeover);
+        assert!(row.config.contains(&"width=720"));
+        assert!(row.config.contains(&"height=1600"));
+        assert!(row.config.contains(&"scale=2"));
+        assert!(row.config.contains(&"hz=60"));
+        assert!(row.config.contains(&"session-mode=hosted"));
+        assert!(row.config.contains(&"boot-args-add=oneios-compile-s=120"));
+        assert_eq!(row.env, &["ONEIOS_BRIGHT_MAX=4095", "ONEIOS_A6XX_FEEDBACK_PRIM_MODE=overlap"]);
+        for (model, device, platform, soc) in [
+            ("SM-M558B", "m55xq", "taro", ""),
+            ("SM-M558B", "m55xq", "", "SM7450"),
+            ("SM-M558B", "", "taro", "SM7450"),
+            ("", "m55xq", "taro", "SM7450"),
+            ("SM-M558B", "m55xq", "kalama", "SM7450"),
+            ("SM-M558B", "m55xq", "taro", "SM8450"),
+            ("REA-NX9", "HNREA", "taro", "SM7450"),
+            ("SM-S906U1", "g0q", "taro", "SM8450"),
+        ] {
+            assert_ne!(host_match(&facts(model, device, platform, soc)).map(|(r, _)| r.name), Some("galaxy-m55"));
+        }
     }
 
     #[test]
