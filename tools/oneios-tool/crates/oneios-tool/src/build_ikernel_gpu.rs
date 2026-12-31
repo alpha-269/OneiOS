@@ -1812,6 +1812,7 @@ mod tests {
                 "0015-turnip-a6xx-gmem-swap.patch",
                 "0016-turnip-a6xx-ir3-sched-ra-tex-burst.patch",
                 "0017-turnip-fd644-linear-sysmem.patch",
+                "0018-turnip-fd644-prim-autotune-and-diag.patch",
             ]
         );
         for (patch, marker) in patches.iter().zip([
@@ -1832,6 +1833,7 @@ mod tests {
             "CHIP >= A7XX && gmem_transfer",
             "ONEIOS_IR3_TEX_BURST",
             "ONEIOS_FD644_LINEAR_SYSMEM",
+            "ONEIOS_FD644_PRIM_MODE_AUTOTUNE",
         ]) {
             let body = fs::read_to_string(patch).unwrap();
             assert!(body.contains("\nSubject: [PATCH] "), "{}", patch.display());
