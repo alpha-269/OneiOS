@@ -29,14 +29,26 @@ From the prepared Metal2Vulkan root, with `llvm-as`, CPU Vulkan and Khronos
 validation installed:
 
 ```sh
-RUSTFLAGS="--cfg m2v_cpu_icd" cargo test --locked -p metal2vulkan-runtime --lib -- \
-  --test-threads=1 --nocapture texture::memoryless_transient_tests:: tests::memoryless::
+METAL2VULKAN_TEST_REQUIRE_PINNED_LLVM=1 RUSTFLAGS="--cfg m2v_cpu_icd" \
+  cargo test --locked -p metal2vulkan-runtime --lib -- \
+  --test-threads=1 --nocapture texture::memoryless_transient_tests:: tests::memoryless:: \
+  tests::present::on_device::every_device_renders_into_a_drawable_and_signals_its_present
 ```
 
 CI runs this selection after the non-release Android GPU build and saves
 `ci-native-gpu-tests/scratch-tests.log`. Tagged releases skip this test step;
-run host tests before releasing. Build and regression results are pending.
-No phone boot or performance improvement is claimed yet.
+run host tests before releasing. The Android library compiled in run
+`52980202471`, but the regression binary did not compile: the drawable
+load-mapping test still used the old `Pass::check` API.
+[0044](0044-check-drawable-loads-with-a-pass-instance.patch) checks each
+descriptor into a fresh pass, retaining its load-op and pixel assertions.
+It is a separate test-only adaptation and replaces no upstream patch.
+CI also executes that drawable test, checking retained and cleared pixels.
+All 140 upstream and local patches applied separately from the pinned source
+archive with `git apply --check` before each application on 2026-12-31; runtime
+and prepared-source formatting passed. This is patch/format validation only.
+Regression results remain pending. No phone boot or performance improvement
+is claimed yet.
 
 ## Integer imageblock writes
 

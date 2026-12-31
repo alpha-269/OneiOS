@@ -1203,11 +1203,12 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers vulkan-validationlayers llvm
-      - name: Test memoryless scratch initialization and retained attachment contents
+      - name: Test memoryless scratch and drawable load contents
         if: needs.plan.outputs.release != 'true'
         working-directory: out/ikernel-cache/gpu/src/metal2vulkan
         env:
           RUSTFLAGS: --cfg m2v_cpu_icd
+          METAL2VULKAN_TEST_REQUIRE_PINNED_LLVM: '1'
           CARGO_TARGET_DIR: ${{ github.workspace }}/out/ikernel-cache/gpu/cargo-runtime-tests
           CARGO_PROFILE_TEST_DEBUG: '0'
         run: |
@@ -1219,6 +1220,7 @@ jobs:
           cp Cargo.lock "$GITHUB_WORKSPACE/out/ikernel/scratch-tests.Cargo.lock"
           cargo +nightly-2026-11-03 test --locked -p metal2vulkan-runtime --lib -- \
             --test-threads=1 --nocapture texture::memoryless_transient_tests:: tests::memoryless:: \
+            tests::present::on_device::every_device_renders_into_a_drawable_and_signals_its_present \
             2>&1 | tee "$GITHUB_WORKSPACE/out/ikernel/scratch-tests.log"
       - name: Retain native GPU regression results
         if: ${{ always() && needs.plan.outputs.release != 'true' }}

@@ -24,7 +24,9 @@ This does not enable GMEM or change advertised Metal capabilities. Set
 `ONEIOS_FD644_SKIP_SCRATCH_ZERO=0` in the GPU host's environment to restore the
 allocation clear. Other GPUs keep the previous default. See the
 [overlay and regression coverage](../runtime/ikernel-gpuhost/patches/metal2vulkan/README.md#fd644-memoryless-scratch-initialization).
-This change is not yet built or phone-booted; no FPS gain is established.
+The Android library compiled in CI run `52980202471`; the pixel regression
+was blocked by a stale presentation-test API call, corrected by overlay 0044.
+Regression execution and a phone boot remain pending; no FPS gain is established.
 
 Unlisted phones using an automatic profile take the native iKernel path. The guest's Reims Metal bundle
 connects to `ikernel-gpuhost` through `--gpu @oneios-ikernel-gpu`. The GPU host can use bundled Turnip
