@@ -1,0 +1,53 @@
+From: OneiOS <oneios@localhost>
+Date: Thu, 31 Dec 2026 08:00:00 +0000
+Subject: [PATCH] turnip: keep tiled passes eligible for GMEM on FD644
+
+The M55 full sysmem workaround also backs memoryless targets in RAM.
+Keep passes with linear attachments in sysmem, including linear mip
+levels of tiled images. Let tiled-only passes keep the normal policy.
+Explicit debug overrides and mandatory sysmem checks run first.
+
+diff --git a/src/freedreno/vulkan/tu_cmd_buffer.cc b/src/freedreno/vulkan/tu_cmd_buffer.cc
+--- a/src/freedreno/vulkan/tu_cmd_buffer.cc
++++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
+@@ -1573,17 +1573,37 @@ use_sysmem_rendering(struct tu_cmd_buffer *cmd,
+       return true;
+    }
+ 
++   /* KGSL calls FD644 A662, so match the raw chip ID. */
++   static const bool linear_sysmem =
++      debug_get_bool_option("ONEIOS_FD644_LINEAR_SYSMEM", true);
++   const bool check_linear = linear_sysmem &&
++      cmd->device->physical_device->dev_id.chip_id == 0x06060201;
++
+    /* An attachment in lazily allocated memory that has none yet (a transient attachment, Metal's memoryless texture) keeps none in
+     * GMEM rendering, where it lives in tile memory alone, while SYSMEM rendering makes its memory for good
+     * (tu_allocate_transient_attachments). The autotuner's choice, SYSMEM by default for passes of few draws, is a matter of bandwidth,
+     * which does not weigh the memory: a 3048x2032 RGBA16F attachment is 48 MiB. */
++   bool prefer_gmem = false;
+    for (unsigned i = 0; i < cmd->state.pass->attachment_count; i++) {
+       const struct tu_image_view *iview = cmd->state.attachments[i];
+-      if (iview && !(iview->image->vk.create_flags & VK_IMAGE_CREATE_SPARSE_BINDING_BIT) && iview->image->mem &&
++      if (!iview)
++         continue;
++      if (check_linear && fdl_tile_mode(&iview->image->layout[0],
++                                        iview->vk.base_mip_level) == TILE6_LINEAR) {
++         cmd->state.rp.force_render_mode_reason = "FD644 linear attachment";
++         return true;
++      }
++      if (!(iview->image->vk.create_flags & VK_IMAGE_CREATE_SPARSE_BINDING_BIT) && iview->image->mem &&
+           iview->image->mem->lazy && !iview->image->mem->bo) {
+-         cmd->state.rp.force_render_mode_reason = "Unbacked lazily allocated attachment";
+-         return false;
++         /* A later linear attachment takes precedence over a lazy one. */
++         prefer_gmem = true;
++         if (!check_linear)
++            break;
+       }
+    }
++   if (prefer_gmem) {
++      cmd->state.rp.force_render_mode_reason = "Unbacked lazily allocated attachment";
++      return false;
++   }
+ 
+    tu_autotune::render_mode optimal_mode =

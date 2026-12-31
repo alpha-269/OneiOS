@@ -7,6 +7,12 @@ hooks file checked against the pinned plug-in source; **not run in a guest**.
 
 ## Automatic profile graphics
 
+On FD644, the bundled iKernel Turnip driver uses system memory for render passes
+with a linear attachment, including linear mip levels. Tiled-only passes retain
+normal GMEM selection. Explicit `TU_DEBUG=sysmem` or `TU_DEBUG=gmem` keeps its
+existing precedence. Set `ONEIOS_FD644_LINEAR_SYSMEM=0` to restore the previous
+selection policy. See [M55 validation](m55.md) for the hardware baseline.
+
 Unlisted phones using an automatic profile take the native iKernel path. The guest's Reims Metal bundle
 connects to `ikernel-gpuhost` through `--gpu @oneios-ikernel-gpu`. The GPU host can use bundled Turnip
 on compatible Adreno hardware or the device's Vulkan driver. Reims patch 0029 requires an integrated or
