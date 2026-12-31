@@ -223,6 +223,10 @@ fn phone_mode(spec: &CStr) -> Option<(u32, u32, u32)> {
     };
     let w = dimension(width)?;
     let h = dimension(height)?;
+    // M55 half-resolution trial only: do not admit arbitrary sub-320-point layouts.
+    if (w, h, scale) == (540, 1200, 2) {
+        return Some((w, h, scale));
+    }
     let points = w / scale;
     if !matches!(points, 320 | 346 | 360 | 390 | 406 | 460 | 520) || w != points * scale {
         return None;
@@ -230,6 +234,15 @@ fn phone_mode(spec: &CStr) -> Option<(u32, u32, u32)> {
     let min = 2 * ((points * 422 + 195) / 390) * scale;
     let max = 2 * ((points * 5 + 2) / 4) * scale;
     ((min..=max).contains(&h) && h % (2 * scale) == 0).then_some((w, h, scale))
+}
+
+#[test]
+fn m55_half_resolution_requires_the_exact_mode() {
+    assert_eq!(phone_mode(c"540x1200@2"), Some((540, 1200, 2)));
+    assert_eq!(phone_mode(c"720x1600@2"), Some((720, 1600, 2)));
+    for bad in [c"540x1196@2", c"540x1200@3", c"810x1800@3", c"0540x1200@2", c"540x1200@1"] {
+        assert_eq!(phone_mode(bad), None);
+    }
 }
 
 #[test]
