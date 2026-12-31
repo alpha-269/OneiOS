@@ -381,6 +381,7 @@ jobs:
           test -x "$ONEIOS_TOOL"
           runtime/package/elf-check-test.sh
           kernel/tests/host.sh
+          bash scripts/setup/test-ios-toolchain.sh
           # Keep discovering new host scripts automatically; only the two sharded explicitly are excluded.
           git ls-files -z '*/tests/host.sh' > "$RUNNER_TEMP/host-suites"
           while IFS= read -r -d '' suite; do

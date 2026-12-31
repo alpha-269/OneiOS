@@ -1504,6 +1504,8 @@ The VPN consent flow still needs a phone test.
 The "build and release" workflow, `.github/workflows/release.yml`, builds the runtime and app. It calls
 `.github/workflows/metal-plugin.yml` for the native Reims guest. Manual runs of that workflow still build
 the hosted Metal plug-in for a selected target.
+The `kernel-and-scripts` host shard also checks Linux linker libdispatch discovery
+with offline Swift and library-cache fixtures before the guest build.
 On non-release runs, `ikernel-android` also runs the prepared Metal2Vulkan
 memoryless scratch tests and drawable load/present pixel checks on CPU Vulkan
 with Khronos validation and saves
