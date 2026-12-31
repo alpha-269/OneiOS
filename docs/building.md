@@ -1217,12 +1217,16 @@ sched_preemption_disable_debug_mode=0 wdt=-1 sheng-smp=1 oneios-data-wait=3000" 
 For the experimental Galaxy M55's separate `/data/local/tmp/oneios-m55`
 installation, use the [standalone recovery procedure](m55.md#standalone-volume-key-return-regression-2026-12-31).
 The updated launcher requires a matching native volume guard and refuses
-takeover before stopping Android if readiness fails. The native guard is
-installed on SM-M558B; the updated launcher is not installed and the keys are
-untested. After installing the launcher, run only its `--check-keys` mode with
-Android running. It neither feeds watchdogs nor stops or starts services, and
-only a physical volume chord succeeds; a return request or guard failure exits
-nonzero. A takeover test needs separate authorization after that check passes.
+takeover before stopping Android if readiness fails. The native guard and
+launcher `d099fea` are installed on SM-M558B. On 2026-12-31, `--check-keys`
+detected the physical volume chord with Android running. The main session
+verified exit 0, running `zygote` and `surfaceflinger`, and no leftover guard.
+Read-only SurfaceFlinger property and composer readiness checks also exited 0
+without changing services.
+This mode neither feeds watchdogs nor stops or starts services; a return request
+or guard failure exits nonzero. The result validates the Android-running key
+check, not takeover or service restoration. No new GPU library is installed,
+and the authorized 600-second iOS trial has not run; it awaits passing build/tests.
 See the linked procedure for focused host fixtures that preserve their trees
 under ignored `out/`. This is separate from the supported OneOS switch workflow
 below.
