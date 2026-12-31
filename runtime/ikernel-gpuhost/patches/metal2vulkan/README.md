@@ -5,6 +5,39 @@ and applies the upstream manifest, the numbered mail patches here in filename or
 then the [userland patches](../../../../userland/metal/ikernel-patches/metal2vulkan).
 Each patch is a separate commit. The gaps preserve existing patch numbers.
 
+## FD644 memoryless scratch initialization
+
+[0043](0043-fd644-skip-memoryless-home-zero.patch) avoids clearing eligible
+memoryless scratch twice on Android Turnip Adreno 644: once at allocation and
+again when its render pass begins. Only standalone, render-only, single-level,
+single-layer, single-sample 2D colours qualify. Initial memoryless contents are
+undefined; valid first use still gets the explicit clear or the existing zero
+clear for `DontCare`. All attachment-read barriers and interrupted-pass stores
+remain. Ordinary textures, depth/stencil, emulated words, XR/extra planes and
+more complex descriptors retain their initialization.
+
+The default is scoped to Android `Turnip Adreno (TM) 644`. Set
+`ONEIOS_FD644_SKIP_SCRATCH_ZERO=0` before opening the device to roll back.
+Other GPUs, GMEM policy, Metal capabilities and thermal controls are unchanged.
+The startup line `FD644 memoryless scratch: pass clears kept, allocation zeros omitted`
+identifies the enabled path. The existing `rt-diag memory` counters measure
+remaining allocation clears, not render-pass clears.
+
+The patch includes pure profile/descriptor guards and a Vulkan pixel regression
+for scratch clears, interruption/reload and ordinary texture initialization.
+From the prepared Metal2Vulkan root, with `llvm-as`, CPU Vulkan and Khronos
+validation installed:
+
+```sh
+RUSTFLAGS="--cfg m2v_cpu_icd" cargo test --locked -p metal2vulkan-runtime --lib -- \
+  --test-threads=1 --nocapture texture::memoryless_transient_tests:: tests::memoryless::
+```
+
+CI runs this selection after the non-release Android GPU build and saves
+`ci-native-gpu-tests/scratch-tests.log`. Tagged releases skip this test step;
+run host tests before releasing. Build and regression results are pending.
+No phone boot or performance improvement is claimed yet.
+
 ## Integer imageblock writes
 
 [0027](0027-key-integer-imageblock-slice-types.patch) lets a compute kernel use the

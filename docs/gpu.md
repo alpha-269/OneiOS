@@ -12,6 +12,19 @@ with a linear attachment, including linear mip levels. Tiled-only passes retain
 normal GMEM selection. Explicit `TU_DEBUG=sysmem` or `TU_DEBUG=gmem` keeps its
 existing precedence. Set `ONEIOS_FD644_LINEAR_SYSMEM=0` to restore the previous
 selection policy. See [M55 validation](m55.md) for the hardware baseline.
+The M55's selective-GMEM trial still glitched icons; its tested standalone
+launcher therefore keeps `TU_DEBUG=sysmem,nocb,noubwc` and feedback overlap.
+
+The native Metal runtime omits allocation-time zeroing for eligible render-only
+memoryless scratch on Android `Turnip Adreno (TM) 644`. The render pass still
+clears those attachments, including for `DontCare`, and interrupted passes still
+store and reload them. Persistent textures, depth/stencil, XR/extra planes,
+emulated words, swizzles, mipmaps and array textures retain their initialization.
+This does not enable GMEM or change advertised Metal capabilities. Set
+`ONEIOS_FD644_SKIP_SCRATCH_ZERO=0` in the GPU host's environment to restore the
+allocation clear. Other GPUs keep the previous default. See the
+[overlay and regression coverage](../runtime/ikernel-gpuhost/patches/metal2vulkan/README.md#fd644-memoryless-scratch-initialization).
+This change is not yet built or phone-booted; no FPS gain is established.
 
 Unlisted phones using an automatic profile take the native iKernel path. The guest's Reims Metal bundle
 connects to `ikernel-gpuhost` through `--gpu @oneios-ikernel-gpu`. The GPU host can use bundled Turnip
