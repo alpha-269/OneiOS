@@ -580,12 +580,14 @@ workspace with the native GPU build's Rust nightly:
 ```sh
 oneios-tool build ikernel gpu --gpu-parts sources
 cd out/ikernel-cache/gpu/src/metal2vulkan
+cargo +nightly-2026-11-03 generate-lockfile
 RUSTFLAGS="--cfg m2v_cpu_icd" cargo +nightly-2026-11-03 test --locked -p metal2vulkan-runtime --lib -- \
   --test-threads=1 --nocapture texture::memoryless_transient_tests:: tests::memoryless::
 ```
 
 Non-release `ikernel-android` CI runs that selection and retains
-`ci-native-gpu-tests/scratch-tests.log`. It does not establish M55 frame rate
+`ci-native-gpu-tests/scratch-tests.log` and the test workspace's generated
+`scratch-tests.Cargo.lock` (the pinned source does not include one). It does not establish M55 frame rate
 or icon correctness in SpringBoard. See [the device validation](m55.md).
 
 ### Native runtime (`build ikernel` and `phone ikernel`)

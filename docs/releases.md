@@ -1506,7 +1506,7 @@ The "build and release" workflow, `.github/workflows/release.yml`, builds the ru
 the hosted Metal plug-in for a selected target.
 On non-release runs, `ikernel-android` also runs the prepared Metal2Vulkan
 memoryless scratch tests on CPU Vulkan with Khronos validation and saves
-`ci-native-gpu-tests/scratch-tests.log`. These are host pixel/initialization
+`ci-native-gpu-tests/scratch-tests.log` and its generated `scratch-tests.Cargo.lock`. These are host pixel/initialization
 checks, not M55 UI performance measurements. Release runs skip this added
 test step; run the host checks separately before releasing.
 

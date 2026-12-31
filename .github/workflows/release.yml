@@ -1213,6 +1213,10 @@ jobs:
         run: |
           set -euo pipefail
           command -v llvm-as
+          # The source-only Metal workspace does not ship Cargo.lock; the
+          # Android library build resolves it from the separate Reims workspace.
+          cargo +nightly-2026-11-03 generate-lockfile
+          cp Cargo.lock "$GITHUB_WORKSPACE/out/ikernel/scratch-tests.Cargo.lock"
           cargo +nightly-2026-11-03 test --locked -p metal2vulkan-runtime --lib -- \
             --test-threads=1 --nocapture texture::memoryless_transient_tests:: tests::memoryless:: \
             2>&1 | tee "$GITHUB_WORKSPACE/out/ikernel/scratch-tests.log"
@@ -1221,7 +1225,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ci-native-gpu-tests
-          path: out/ikernel/scratch-tests.log
+          path: |
+            out/ikernel/scratch-tests.log
+            out/ikernel/scratch-tests.Cargo.lock
           if-no-files-found: warn
           retention-days: 3
       - name: Record the native binaries' provenance and checksums
