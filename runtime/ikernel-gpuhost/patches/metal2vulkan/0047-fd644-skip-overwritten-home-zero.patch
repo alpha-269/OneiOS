@@ -1,4 +1,4 @@
-From 058ec354a372a442ed5692fbda435dfb86c8a808 Mon Sep 17 00:00:00 2001
+From 2cd48ec29d6a9179dc87446dc909ff210ffe2d91 Mon Sep 17 00:00:00 2001
 From: OneiOS <oneios@localhost>
 Date: Fri, 1 Jan 2027 00:09:37 +0530
 Subject: [PATCH] FD644: skip home zero clears overwritten whole by draining
@@ -15,7 +15,7 @@ Subject: [PATCH] FD644: skip home zero clears overwritten whole by draining
  7 files changed, 441 insertions(+), 5 deletions(-)
 
 diff --git a/crates/metal2vulkan-runtime/src/command.rs b/crates/metal2vulkan-runtime/src/command.rs
-index ab9b7ce..68be156 100644
+index ab9b7ce..1ebd31d 100644
 --- a/crates/metal2vulkan-runtime/src/command.rs
 +++ b/crates/metal2vulkan-runtime/src/command.rs
 @@ -674,6 +674,21 @@ pub(crate) struct Gpu {
@@ -156,7 +156,7 @@ index ab9b7ce..68be156 100644
 +            && self.gpu.segments[0].waits.is_empty()
 +            && self.gpu.segments[0].binary_waits.is_empty()
 +        {
-+            if let Some(image) = texture.image_of().and_then(Image::unhomed_zero) {
++            if let Some(image) = texture.unhomed_zero() {
 +                let ow = self.gpu.overwritten.get_or_insert_with(Box::default);
 +                if !ow.seen.contains(&image) {
 +                    ow.seen.push(image);
@@ -532,7 +532,7 @@ index 571e8e8..16737d9 100644
          "metal2vulkan-runtime/src/device.rs",
          "let driver_version = properties.properties.driver_version;",
 diff --git a/crates/metal2vulkan-runtime/src/texture.rs b/crates/metal2vulkan-runtime/src/texture.rs
-index bb6dc1e..3314014 100644
+index bb6dc1e..917d777 100644
 --- a/crates/metal2vulkan-runtime/src/texture.rs
 +++ b/crates/metal2vulkan-runtime/src/texture.rs
 @@ -1533,6 +1533,28 @@ pub(crate) struct Homing {
@@ -650,7 +650,7 @@ index bb6dc1e..3314014 100644
 +
 +    /// Its image handle if it still owes its initial home move and plain zero clear.
 +    fn unhomed_zero(&self) -> Option<vk::Image> {
-+        self.object().image_of().and_then(Image::unhomed_zero)
++        self.object().image_of().and_then(|image| image.unhomed_zero())
 +    }
 +
 +    /// Every aspect of its underlying image.

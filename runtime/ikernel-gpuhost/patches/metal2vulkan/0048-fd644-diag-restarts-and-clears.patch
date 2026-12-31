@@ -1,6 +1,6 @@
-From cd7ae0708e7e7ec5c6e067e0554fb64f269fcf72 Mon Sep 17 00:00:00 2001
+From d16e62e0e43e1b2078cd1c2dcf27f1ed4b9646a2 Mon Sep 17 00:00:00 2001
 From: OneiOS <oneios@localhost>
-Date: Fri, 1 Jan 2027 00:09:38 +0530
+Date: Fri, 1 Jan 2027 00:26:04 +0530
 Subject: [PATCH] FD644: add opt-in restart-site and texture-clear diagnostics
 
 ---
@@ -11,7 +11,8 @@ Subject: [PATCH] FD644: add opt-in restart-site and texture-clear diagnostics
  crates/metal2vulkan-runtime/src/submit.rs     |  82 ++++++-
  .../src/tests/one_path.rs                     |   5 +
  crates/metal2vulkan-runtime/src/texture.rs    |  61 +++++
- 7 files changed, 423 insertions(+), 6 deletions(-)
+ .../src/texture/contents.rs                   |   1 +
+ 8 files changed, 424 insertions(+), 6 deletions(-)
  create mode 100644 crates/metal2vulkan-runtime/src/diag_trace.rs
 
 diff --git a/crates/metal2vulkan-runtime/src/device.rs b/crates/metal2vulkan-runtime/src/device.rs
@@ -570,7 +571,7 @@ index 16737d9..2913eb9 100644
          "metal2vulkan-runtime/src/device.rs",
          "let driver_version = properties.properties.driver_version;",
 diff --git a/crates/metal2vulkan-runtime/src/texture.rs b/crates/metal2vulkan-runtime/src/texture.rs
-index 3314014..501b7c5 100644
+index 917d777..99c9b35 100644
 --- a/crates/metal2vulkan-runtime/src/texture.rs
 +++ b/crates/metal2vulkan-runtime/src/texture.rs
 @@ -1196,6 +1196,8 @@ pub(crate) struct Image {
@@ -697,6 +698,18 @@ index 3314014..501b7c5 100644
              drawable: None,
              plane: None,
              copied_over: false,
+diff --git a/crates/metal2vulkan-runtime/src/texture/contents.rs b/crates/metal2vulkan-runtime/src/texture/contents.rs
+index 09864eb..e276770 100644
+--- a/crates/metal2vulkan-runtime/src/texture/contents.rs
++++ b/crates/metal2vulkan-runtime/src/texture/contents.rs
+@@ -587,6 +587,7 @@ impl TextureInner {
+             released: Mutex::new(None),
+             waiting: AtomicBool::new(false),
+             zero: None,
++            clear_meta: None,
+             imported: None,
+             drawable: None,
+             plane: None,
 -- 
 2.98.0
 
