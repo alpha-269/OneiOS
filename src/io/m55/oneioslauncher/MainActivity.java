@@ -22,10 +22,8 @@ import java.nio.charset.StandardCharsets;
 public class MainActivity extends Activity {
     private static final String BASE = "/data/local/tmp/oneios-m55";
     private static final String SCRIPT = BASE + "/start-takeover-m55.sh";
-    private static final String ROOT = "/data/user/0/dev.idroid.panel/files/root";
-    private static final String FILES = "/data/user/0/dev.idroid.panel/files";
-    private static final String REIMS_DST = ROOT + "/System/Library/Extensions/reims-graphics.bundle";
-    private static final String APP_CTX = "u:object_r:app_data_file:s0:c152,c257,c512,c768";
+    private static final String ROOT = BASE + "/ios/root";
+    private static final String REIMS_BUNDLE = ROOT + "/System/Library/Extensions/reims-graphics.bundle";
 
     private Spinner resSpinner;
     private Spinner drvSpinner;
@@ -87,7 +85,7 @@ public class MainActivity extends Activity {
         checkBtn.setOnClickListener(v -> runCheck());
         root.addView(checkBtn, marginParams(dp(10), 0));
 
-        Button fixBtn = makeButton("Cleanup Mount & Fix Permissions", "#374151");
+        Button fixBtn = makeButton("Stop Leftover OneiOS Processes", "#374151");
         fixBtn.setOnClickListener(v -> runCleanup());
         root.addView(fixBtn, marginParams(dp(10), 0));
 
@@ -199,11 +197,11 @@ public class MainActivity extends Activity {
 
     private void runCheck() {
         String cmd = "echo \"root: $(id -u)\"; "
-            + "echo -n 'reims-mount: '; "
-            + "(nsenter -t 1 -m -- grep -q reims-graphics /proc/1/mountinfo && echo MOUNTED || echo unmounted); "
-            + "echo -n 'non-10408 files: '; "
-            + "(find " + ROOT + "/private ! -user 10408 2>/dev/null | wc -l); "
-            + "echo -n 'lockscreen backup: '; "
+            + "echo -n 'standalone rootfs: '; "
+            + "([ -d " + ROOT + "/System ] && [ -d " + ROOT + "/private/var ] && echo OK || echo MISSING); "
+            + "echo -n 'reims bundle: '; "
+            + "([ -f " + REIMS_BUNDLE + "/wire-version-3 ] && [ -f " + REIMS_BUNDLE + "/reims-graphics ] && echo OK || echo MISSING); "
+            + "echo -n 'lockscreen plist: '; "
             + "([ -f " + BASE + "/sb-managed-nolock.plist ] && echo READY || echo not-prepared); "
             + "echo -n 'script: '; "
             + "([ -x " + SCRIPT + " ] && echo OK || echo MISSING); "
@@ -214,17 +212,21 @@ public class MainActivity extends Activity {
     }
 
     private void runCleanup() {
-        String cmd = "while nsenter -t 1 -m -- grep -q ' " + REIMS_DST + " ' /proc/1/mountinfo; do "
-            + "nsenter -t 1 -m -- umount -l " + REIMS_DST + " || break; done; "
-            + "find " + ROOT + "/private ! -user 10408 -exec chown -h 10408:10408 {} + 2>/dev/null || true; "
-            + "chown -h 10408:10408 " + FILES + "/volume.sock " + FILES + "/display-mode 2>/dev/null || true; "
-            + "chcon " + APP_CTX + " " + FILES + "/display-mode 2>/dev/null || true; "
-            + "restorecon -FR " + ROOT + "/private/etc " + ROOT + "/private/var/db " + ROOT + "/private/var/run "
-            + ROOT + "/private/var/log " + ROOT + "/private/var/containers/Shared/SystemGroup 2>/dev/null || true; "
-            + "echo -n 'reims-mount: '; "
-            + "(nsenter -t 1 -m -- grep -q reims-graphics /proc/1/mountinfo && echo MOUNTED || echo unmounted); "
-            + "echo -n 'non-10408 files: '; "
-            + "(find " + ROOT + "/private ! -user 10408 2>/dev/null | wc -l); "
+        String cmd = "for d in /proc/[0-9]*; do "
+            + "[ -L \"$d/exe\" ] || continue; "
+            + "exe=$(readlink \"$d/exe\" 2>/dev/null || true); "
+            + "case \"$exe\" in "
+            + BASE + "/rt/bin/xnuhost|" + BASE + "/rt/bin/ikernel-gpuhost|" + BASE + "/rt/bin/ikernel) "
+            + "pid=${d#/proc/}; kill -TERM \"$pid\" 2>/dev/null || true; echo \"stopped $pid\" ;; "
+            + "esac; done; "
+            + "sleep 1; "
+            + "for d in /proc/[0-9]*; do "
+            + "[ -L \"$d/exe\" ] || continue; "
+            + "exe=$(readlink \"$d/exe\" 2>/dev/null || true); "
+            + "case \"$exe\" in "
+            + BASE + "/rt/bin/xnuhost|" + BASE + "/rt/bin/ikernel-gpuhost|" + BASE + "/rt/bin/ikernel) "
+            + "pid=${d#/proc/}; kill -KILL \"$pid\" 2>/dev/null || true; echo \"killed $pid\" ;; "
+            + "esac; done; "
             + "echo 'Cleanup done.'";
         runRootAsync(cmd);
     }
