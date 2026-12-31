@@ -574,20 +574,29 @@ prlimit --nofile=1024:1024 -- cargo test --locked --manifest-path runtime/ikerne
 
 The native Metal runtime's scratch-initialization regressions use public
 authored shaders, CPU Vulkan, `llvm-as` and the Khronos validation layer.
+On Linux x86-64 with Docker or Podman, use the prepared source's pinned
+lavapipe image for execution (Mesa, LLVM, loader and layers together), not
+the host distribution's Vulkan packages. Test compilation stays on the host.
 Prepare the pinned sources through the normal builder, then run from that
 workspace with the native GPU build's Rust nightly:
 
 ```sh
 oneios-tool build ikernel gpu --gpu-parts sources
 cd out/ikernel-cache/gpu/src/metal2vulkan
+scripts/lavapipe-image/lavapipe-image ensure
 cargo +nightly-2026-11-03 generate-lockfile
+export CARGO_TARGET_DIR="$PWD/../../cargo-runtime-tests"
+export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$PWD/scripts/lavapipe-image/lavapipe-image run --read $CARGO_TARGET_DIR --env METAL2VULKAN_TEST_REQUIRE_PINNED_LLVM=1 --"
 RUSTFLAGS="--cfg m2v_cpu_icd" cargo +nightly-2026-11-03 test --locked -p metal2vulkan-runtime --lib -- \
-  --test-threads=1 --nocapture texture::memoryless_transient_tests:: tests::memoryless::
+  --test-threads=1 --nocapture texture::memoryless_transient_tests:: tests::memoryless:: \
+  tests::present::on_device::every_device_renders_into_a_drawable_and_signals_its_present
 ```
 
 Non-release `ikernel-android` CI runs that selection and retains
 `ci-native-gpu-tests/scratch-tests.log` and the test workspace's generated
-`scratch-tests.Cargo.lock` (the pinned source does not include one). It does not establish M55 frame rate
+`scratch-tests.Cargo.lock` (the pinned source does not include one). The image
+checks exact package versions against its pin and conformance ledger; no
+host layer or ICD paths are passed into it. It does not establish M55 frame rate
 or icon correctness in SpringBoard. See [the device validation](m55.md).
 
 ### Native runtime (`build ikernel` and `phone ikernel`)

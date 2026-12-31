@@ -24,13 +24,14 @@ This does not enable GMEM or change advertised Metal capabilities. Set
 `ONEIOS_FD644_SKIP_SCRATCH_ZERO=0` in the GPU host's environment to restore the
 allocation clear. Other GPUs keep the previous default. See the
 [overlay and regression coverage](../runtime/ikernel-gpuhost/patches/metal2vulkan/README.md#fd644-memoryless-scratch-initialization).
-The Android library compiled in CI run `52985917298`, but its host GPU
-selection failed: 11 passed and 6 failed. Five shader tests rejected the older
-LLVM assembler; one descriptor test exposed XR scratch incorrectly qualifying.
-Overlay 0045 requires `FormatEmulation::Direct`: the Vulkan extended-usage flag
-alone does not identify XR emulation. The CI dependency repair and corrected
-GPU regression still need a passing run. No changed library is installed and
-no FPS gain is established.
+The Android library compiled in CI run `52990059391`; its GPU selection had
+16 passes and two failures. The corrected XR descriptor guards passed. One
+scratch test incorrectly CPU-read Private storage; overlay 0046 uses a Shared
+GPU-blit destination while retaining zero-pixel and allocation-clear checks.
+The unchanged MSAA interruption test showed a mixed boundary row on Ubuntu
+Mesa 25.2.8. CI now executes the same tests in the prepared source's pinned
+CPU Vulkan image; whether this resolves that mismatch is unverified. No changed
+library is installed, no new phone boot has run, and no FPS gain is established.
 
 Unlisted phones using an automatic profile take the native iKernel path. The guest's Reims Metal bundle
 connects to `ikernel-gpuhost` through `--gpu @oneios-ikernel-gpu`. The GPU host can use bundled Turnip

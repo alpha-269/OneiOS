@@ -1508,16 +1508,15 @@ The `kernel-and-scripts` host shard also checks Linux linker libdispatch discove
 with offline Swift and library-cache fixtures before the guest build.
 On non-release runs, `ikernel-android` also runs the prepared Metal2Vulkan
 memoryless scratch tests and drawable load/present pixel checks on CPU Vulkan
-with Khronos validation. The helper command
-`.github/scripts/native-gpu-apt.sh runtime-tests "$RUNNER_TEMP/native-gpu-vulkan"`
-installs `llvm-23` from the same signed apt.llvm.org Noble source used by the Linux iOS compiler
-setup and selects `/usr/lib/llvm-23/bin/llvm-as` through `METAL2VULKAN_LLVM_AS`.
-Prepared Metal2Vulkan requires LLVM 21 or newer for its `captures(none)` fixtures.
-The helper verifies the SHA-256 of LunarG's Vulkan SDK `1.4.363.0` and extracts only
-its Khronos layer, manifest and `vulkaninfo`, matching the prepared source's validation pin.
-`VK_LAYER_PATH` selects that layer instead of Ubuntu 24.04's older one. The extracted
-tools have a checksum manifest and an Actions cache written only by trusted main pushes.
-The job saves the selected assembler path/version, layer manifest, Vulkan device summary
+with Khronos validation. Tests compile on the host, then Cargo's Linux target
+runner executes them through the prepared source's `scripts/lavapipe-image/lavapipe-image run`.
+Its `ensure` command checks the bootstrap checksum, signed archive packages, exact
+versions and conformance ledger before testing. The source currently pins
+Mesa 26.2.4, LLVM 23.1.1 and Vulkan loader/layers 1.4.363.0. Docker or Podman is required.
+The image uses its own LLVM, layer and ICD, not Ubuntu's older Mesa or host environment paths.
+Only pinned upstream image tooling runs Python internally; no new build entry point is added.
+The image's downloads have an Actions cache written only by trusted main pushes.
+The job saves the verified package versions, assembler version, Vulkan device summary
 and unfiltered test output in `ci-native-gpu-tests/scratch-tests.log`, alongside its
 generated `scratch-tests.Cargo.lock`. These are host pixel/initialization
 checks, not M55 UI performance measurements. Missing LLVM assembly support
