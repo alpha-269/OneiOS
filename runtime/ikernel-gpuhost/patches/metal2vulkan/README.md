@@ -5,6 +5,32 @@ and applies the upstream manifest, the numbered mail patches here in filename or
 then the [userland patches](../../../../userland/metal/ikernel-patches/metal2vulkan).
 Each patch is a separate commit. The gaps preserve existing patch numbers.
 
+## FD644 overwritten home zero elision and diagnostics
+
+[0047](0047-fd644-skip-overwritten-home-zero.patch) skips allocation-time plain
+`Zero::Color` / `Zero::DepthStencil` clears on Android Turnip Adreno 644 when the
+exact submission draining an image's upload home move overwrites the entire
+single-level, single-layer, non-volume, non-view image across all aspects in a
+full-`render_area` `LoadAction::Clear` (or colour `DontCare`) render pass inside
+the batch's wait-free leading segment before any prior `hold_texture`, unbound
+read, `backs`, or `overs` copy touches it. It rewrites `Homing::first` directly
+to the image's home layout. `ONEIOS_FD644_SKIP_OVERWRITTEN_ZERO=0` restores eager
+allocation clears.
+
+[0048](0048-fd644-diag-restarts-and-clears.patch) adds opt-in diagnostics behind
+`ONEIOS_FD644_DIAG=1` (zero allocations and zero locks when unset): device
+capability line (including `unified_layouts`, `raster_order_all`, and
+`lazily_allocated`), per-site render-pass restart counters (with `barrier` and
+`unslotted_read` shown under `other`), and top-20 cleared/skipped texture shapes
+tagged with the skip/keep reason (`Skipped`, `Standalone`, `CurrentHolding`,
+`NotCleared`, `Stopped`, `Blocked`, `Collided`, `OtherHoming`), printed every
+30 s and on device drop.
+
+Both patches are replay-verified across all 144 patches (92 upstream + 40
+runtime + 12 userland) with `git apply --check`, `git diff --check`, and
+`tests::one_path` allowlist checks. Not yet compiled or executed on Android or
+lavapipe (no local NDK/CI auth in this environment).
+
 ## FD644 memoryless scratch initialization
 
 [0043](0043-fd644-skip-memoryless-home-zero.patch) avoids clearing eligible
