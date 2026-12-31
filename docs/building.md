@@ -1214,6 +1214,19 @@ sched_preemption_disable_debug_mode=0 wdt=-1 sheng-smp=1 oneios-data-wait=3000" 
 
 ## 6. On the phone
 
+For the experimental Galaxy M55's separate `/data/local/tmp/oneios-m55`
+installation, use the [standalone recovery procedure](m55.md#standalone-volume-key-return-regression-2026-12-31).
+The updated launcher requires a matching native volume guard and refuses
+takeover before stopping Android if readiness fails. The native guard is
+installed on SM-M558B; the updated launcher is not installed and the keys are
+untested. After installing the launcher, run only its `--check-keys` mode with
+Android running. It neither feeds watchdogs nor stops or starts services, and
+only a physical volume chord succeeds; a return request or guard failure exits
+nonzero. A takeover test needs separate authorization after that check passes.
+See the linked procedure for focused host fixtures that preserve their trees
+under ignored `out/`. This is separate from the supported OneOS switch workflow
+below.
+
 With iOS stopped, use **Jailbreak and hardware options** in the full Android app or run
 `oneios-tool phone ikernel install-jailbreak` after building the archive. If the app reports a missing
 `/data/adb/ksu/bin/busybox` followed by a SHA-256 mismatch, update the staged runtime and retry.
