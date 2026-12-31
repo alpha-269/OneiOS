@@ -25,12 +25,20 @@ remaining allocation clears, not render-pass clears.
 
 The patch includes pure profile/descriptor guards and a Vulkan pixel regression
 for scratch clears, interruption/reload and ordinary texture initialization.
-From the prepared Metal2Vulkan root, with `llvm-as`, CPU Vulkan and Khronos
-validation installed:
+From the prepared Metal2Vulkan root on a Linux x86-64 host with Docker or
+Podman and the pinned Rust toolchain, use upstream's `lavapipe-image` helper.
+Its image pins Mesa 26.2.4, LLVM 23.1.1, and Vulkan loader and Khronos
+validation layers 1.4.363.0. Cargo compiles on the host; its runner executes
+the same 18-test selection inside the image:
 
 ```sh
-METAL2VULKAN_TEST_REQUIRE_PINNED_LLVM=1 RUSTFLAGS="--cfg m2v_cpu_icd" \
-  cargo test --locked -p metal2vulkan-runtime --lib -- \
+scripts/lavapipe-image/lavapipe-image ensure
+scripts/lavapipe-image/lavapipe-image run -- llvm-as --version
+cargo +nightly-2026-11-03 generate-lockfile
+export CARGO_TARGET_DIR="$PWD/target/cpuicd"
+export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$PWD/scripts/lavapipe-image/lavapipe-image run --read $CARGO_TARGET_DIR --env METAL2VULKAN_TEST_REQUIRE_PINNED_LLVM=1 --"
+RUSTFLAGS="--cfg m2v_cpu_icd" \
+  cargo +nightly-2026-11-03 test --locked -p metal2vulkan-runtime --lib -- \
   --test-threads=1 --nocapture texture::memoryless_transient_tests:: tests::memoryless:: \
   tests::present::on_device::every_device_renders_into_a_drawable_and_signals_its_present
 ```
@@ -52,13 +60,37 @@ one descriptor test found `BGRA10XR` still qualifying for skipped zeroing.
 `FormatEmulation::Direct`, adds explicit single-plane XR regression coverage
 and keeps every earlier descriptor case. It replaces no upstream patch.
 
-All 141 upstream and local patches, including 0045, applied separately from
+The latest scratch CI run,
+[52990059391](https://github.com/console-ramoops/OneiOS/actions/runs/52990059391),
+reported 16 passed and 2 failed on CPU Vulkan (llvmpipe, Mesa 25.2.8). The
+Private baseline attempted CPU readback and received
+`Refused(TextureBytesPrivate)`. Separately, the interrupted MSAA resolve
+still has a boundary-row pixel mismatch; that failure remains unresolved.
+
+[0046](0046-read-private-scratch-through-shared-blit.patch) corrects only
+the Private baseline's readback. It keeps the source Private and uses the
+GPU blit API to copy its full image into a Shared texture. The destination
+is filled with a nonzero sentinel and checked before measuring the Private
+allocation. After flushing and waiting for that allocation's initialization,
+the test still requires exactly one clear and `private.image_size()` cleared
+bytes, excluding the Shared destination's initialization. The blit retains
+both textures until its command buffer retires and completes before the
+full-image zero comparison. All DontCare, Clear, interruption, store and
+rollback assertions remain; the MSAA test and runtime code are unchanged.
+It replaces no upstream patch.
+
+All 142 upstream and local patches, including 0046, applied separately from
 the pinned source archive with `git apply --check` before each application on
 2026-12-31. After formatting, the replay's corrected source files matched the
-reviewed workspace. Runtime and replay `cargo fmt --all --check` and static
-invariants passed. These are source checks; the corrected GPU selection still
-needs a passing CI run. No changed GPU library is installed, and no phone boot
-or performance improvement is claimed yet.
+reviewed workspace (`out/m55-gpu-work/verify-0046-series.log`). Runtime and
+replay `cargo fmt --all --check` and static invariants passed. Local review
+of 0046 checked forward application against
+the prepared 0045 source and reverse application against the prepared replay,
+where 0046 was already applied. The source diff is confined to the Private
+readback, with its exact clear accounting and existing assertions retained.
+These are source checks; 0046 has no compiled or executed test result, and
+the corrected GPU selection still needs a passing CI run. No changed GPU
+library is installed; phone not booted, with no performance improvement claimed.
 
 ## Integer imageblock writes
 
