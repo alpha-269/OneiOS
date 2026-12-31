@@ -1,13 +1,70 @@
 #!/usr/bin/env bash
-# Install only missing/old native GPU build tools on Ubuntu CI. Cache the small
-# authenticated .deb downloads, not the runner's apt state or executables.
+# CACHE_DIRECTORY installs missing/old native GPU build tools on Ubuntu CI and
+# caches authenticated .debs. llvm23-source configures the shared LLVM source;
+# runtime-tests SDK_DIRECTORY installs LLVM 23 and pinned Vulkan validation tools.
 set -euo pipefail
 
-cache=${1:?usage: native-gpu-apt.sh CACHE_DIRECTORY}
 : "${RUNNER_TEMP:?this helper is for a disposable GitHub runner}"
 sources=/etc/apt/sources.list.d/ubuntu.sources
 apt_opts=(-o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=-
   -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+
+setup_llvm23_source() {
+  if [[ ! -f /etc/apt/sources.list.d/llvm-23.list ]]; then
+    curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key \
+      | sudo gpg --dearmor --yes -o /usr/share/keyrings/llvm-archive-keyring.gpg
+    echo "deb [signed-by=/usr/share/keyrings/llvm-archive-keyring.gpg] https://apt.llvm.org/noble/ llvm-toolchain-noble-23 main" \
+      | sudo tee /etc/apt/sources.list.d/llvm-23.list >/dev/null
+  fi
+}
+
+case ${1:-} in
+  llvm23-source)
+    setup_llvm23_source
+    exit 0
+    ;;
+  runtime-tests)
+    sdk=${2:?usage: native-gpu-apt.sh runtime-tests SDK_DIRECTORY}
+    setup_llvm23_source
+    # Update only the two required signed sources, retaining both sets of lists.
+    sudo apt-get "${apt_opts[@]}" -o APT::Get::List-Cleanup=0 update -qq
+    sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/llvm-23.list \
+      -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 update -qq
+    sudo apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers llvm-23
+    llvm_as=/usr/lib/llvm-23/bin/llvm-as
+    "$llvm_as" --version
+
+    # Match prepared Metal2Vulkan's scripts/validation-layer and lavapipe-image/pin.
+    version=1.4.363.0
+    sha256=197962f5cbf80baf2775a03336a01cee7c8745686c65aaa70d3f751ade4d7e43
+    if [[ ! -s $sdk/SHA256SUMS ]] || ! (cd "$sdk" && sha256sum --check SHA256SUMS); then
+      archive=$(mktemp "$RUNNER_TEMP/vulkan-sdk.XXXXXXXX.tar.xz")
+      curl -fLSs --connect-timeout 30 --max-time 600 \
+        "https://sdk.lunarg.com/sdk/download/$version/linux/vulkansdk-linux-x86_64-$version.tar.xz" \
+        -o "$archive"
+      printf '%s  %s\n' "$sha256" "$archive" | sha256sum --check -
+      mkdir -p "$sdk"
+      tar -xJf "$archive" -C "$sdk" --strip-components=2 \
+        "$version/x86_64/lib/libVkLayer_khronos_validation.so" \
+        "$version/x86_64/share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json" \
+        "$version/x86_64/bin/vulkaninfo"
+      (cd "$sdk" && sha256sum lib/libVkLayer_khronos_validation.so \
+        share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json bin/vulkaninfo > SHA256SUMS)
+    fi
+    layer_path="$sdk/share/vulkan/explicit_layer.d"
+    jq -e '.layer.name == "VK_LAYER_KHRONOS_validation" and .layer.api_version == "1.4.363"' \
+      "$layer_path/VkLayer_khronos_validation.json"
+    export LD_LIBRARY_PATH="$sdk/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    linkage=$(ldd "$sdk/lib/libVkLayer_khronos_validation.so")
+    printf '%s\n' "$linkage"
+    [[ $linkage != *'not found'* ]] || { echo '::error::Vulkan validation dependency is missing'; exit 1; }
+    printf 'METAL2VULKAN_LLVM_AS=%s\nVK_LAYER_PATH=%s\nLD_LIBRARY_PATH=%s\n' \
+      "$llvm_as" "$layer_path" "$LD_LIBRARY_PATH" >> "${GITHUB_ENV:?}"
+    exit 0
+    ;;
+esac
+
+cache=${1:?usage: native-gpu-apt.sh CACHE_DIRECTORY | llvm23-source | runtime-tests SDK_DIRECTORY}
 
 version_at_least() {
   local version=$1 major=$2 minor=$3

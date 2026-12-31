@@ -1508,8 +1508,18 @@ The `kernel-and-scripts` host shard also checks Linux linker libdispatch discove
 with offline Swift and library-cache fixtures before the guest build.
 On non-release runs, `ikernel-android` also runs the prepared Metal2Vulkan
 memoryless scratch tests and drawable load/present pixel checks on CPU Vulkan
-with Khronos validation and saves
-`ci-native-gpu-tests/scratch-tests.log` and its generated `scratch-tests.Cargo.lock`. These are host pixel/initialization
+with Khronos validation. The helper command
+`.github/scripts/native-gpu-apt.sh runtime-tests "$RUNNER_TEMP/native-gpu-vulkan"`
+installs `llvm-23` from the same signed apt.llvm.org Noble source used by the Linux iOS compiler
+setup and selects `/usr/lib/llvm-23/bin/llvm-as` through `METAL2VULKAN_LLVM_AS`.
+Prepared Metal2Vulkan requires LLVM 21 or newer for its `captures(none)` fixtures.
+The helper verifies the SHA-256 of LunarG's Vulkan SDK `1.4.363.0` and extracts only
+its Khronos layer, manifest and `vulkaninfo`, matching the prepared source's validation pin.
+`VK_LAYER_PATH` selects that layer instead of Ubuntu 24.04's older one. The extracted
+tools have a checksum manifest and an Actions cache written only by trusted main pushes.
+The job saves the selected assembler path/version, layer manifest, Vulkan device summary
+and unfiltered test output in `ci-native-gpu-tests/scratch-tests.log`, alongside its
+generated `scratch-tests.Cargo.lock`. These are host pixel/initialization
 checks, not M55 UI performance measurements. Missing LLVM assembly support
 fails the tests instead of silently skipping shader fixtures. Release runs skip this added
 test step; run the host checks separately before releasing.

@@ -640,12 +640,7 @@ jobs:
           done
           need_pkgs=()
           if [ -z "$cc" ]; then
-            if [ ! -f /etc/apt/sources.list.d/llvm-23.list ]; then
-              curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key \
-                | sudo gpg --dearmor --yes -o /usr/share/keyrings/llvm-archive-keyring.gpg
-              echo "deb [signed-by=/usr/share/keyrings/llvm-archive-keyring.gpg] https://apt.llvm.org/noble/ llvm-toolchain-noble-23 main" \
-                | sudo tee /etc/apt/sources.list.d/llvm-23.list >/dev/null
-            fi
+            bash .github/scripts/native-gpu-apt.sh llvm23-source
             need_pkgs+=(clang-23)
           fi
           ld_bin="${IOS_LD:-out/ios-toolchain/cctools/bin/ld}"
@@ -1198,12 +1193,22 @@ jobs:
           key: ci-native-turnip-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.native-gpu-toolchain.outputs.key }}-${{ hashFiles('tools/oneios-tool/crates/oneios-tool/src/build_ikernel.rs', 'tools/oneios-tool/crates/oneios-tool/src/build_ikernel_gpu.rs', 'runtime/ikernel-gpuhost/patches/mesa/**', 'runtime/ikernel-gpuhost/patches/libadrenotools/**', 'userland/metal/ikernel-patches/mesa/**', 'userland/metal/ikernel-patches/libadrenotools/**') }}
       - name: Build native Android ports, Reims library and compiler, Vulkan shim, hooks and Turnip
         run: '"$ONEIOS_TOOL" build ikernel rust gpuhost gpu --gpu-parts lib,driver'
+      - name: Restore pinned Vulkan validation tools
+        id: native-vulkan-cache
+        if: needs.plan.outputs.release != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0 (Node 24)
+        with:
+          path: ${{ runner.temp }}/native-gpu-vulkan
+          key: ci-native-vulkan-v1-${{ runner.os }}-${{ runner.arch }}-1.4.363.0-${{ hashFiles('.github/scripts/native-gpu-apt.sh') }}
       - name: Install CPU Vulkan regression dependencies
         if: needs.plan.outputs.release != 'true'
-        run: |
-          set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers vulkan-validationlayers llvm
+        run: bash .github/scripts/native-gpu-apt.sh runtime-tests "$RUNNER_TEMP/native-gpu-vulkan"
+      - name: Save pinned Vulkan validation tools from trusted main
+        if: ${{ success() && needs.plan.outputs.release != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.native-vulkan-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0 (Node 24)
+        with:
+          path: ${{ runner.temp }}/native-gpu-vulkan
+          key: ${{ steps.native-vulkan-cache.outputs.cache-primary-key }}
       - name: Test memoryless scratch and drawable load contents
         if: needs.plan.outputs.release != 'true'
         working-directory: out/ikernel-cache/gpu/src/metal2vulkan
@@ -1214,15 +1219,19 @@ jobs:
           CARGO_PROFILE_TEST_DEBUG: '0'
         run: |
           set -euo pipefail
-          command -v llvm-as
-          # The source-only Metal workspace does not ship Cargo.lock; the
-          # Android library build resolves it from the separate Reims workspace.
-          cargo +nightly-2026-11-03 generate-lockfile
-          cp Cargo.lock "$GITHUB_WORKSPACE/out/ikernel/scratch-tests.Cargo.lock"
-          cargo +nightly-2026-11-03 test --locked -p metal2vulkan-runtime --lib -- \
-            --test-threads=1 --nocapture texture::memoryless_transient_tests:: tests::memoryless:: \
-            tests::present::on_device::every_device_renders_into_a_drawable_and_signals_its_present \
-            2>&1 | tee "$GITHUB_WORKSPACE/out/ikernel/scratch-tests.log"
+          {
+            printf 'METAL2VULKAN_LLVM_AS=%s\nVK_LAYER_PATH=%s\n' "$METAL2VULKAN_LLVM_AS" "$VK_LAYER_PATH"
+            "$METAL2VULKAN_LLVM_AS" --version
+            jq '.layer' "$VK_LAYER_PATH/VkLayer_khronos_validation.json"
+            "$RUNNER_TEMP/native-gpu-vulkan/bin/vulkaninfo" --summary
+            # The source-only Metal workspace does not ship Cargo.lock; the
+            # Android library build resolves it from the separate Reims workspace.
+            cargo +nightly-2026-11-03 generate-lockfile
+            cp Cargo.lock "$GITHUB_WORKSPACE/out/ikernel/scratch-tests.Cargo.lock"
+            cargo +nightly-2026-11-03 test --locked -p metal2vulkan-runtime --lib -- \
+              --test-threads=1 --nocapture texture::memoryless_transient_tests:: tests::memoryless:: \
+              tests::present::on_device::every_device_renders_into_a_drawable_and_signals_its_present
+          } 2>&1 | tee "$GITHUB_WORKSPACE/out/ikernel/scratch-tests.log"
       - name: Retain native GPU regression results
         if: ${{ always() && needs.plan.outputs.release != 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
