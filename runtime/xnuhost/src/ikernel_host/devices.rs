@@ -8,9 +8,9 @@
 //! - torch: ikernel sends 'IDTR' (on with a level, off, release); xnuhost drives the rear LED through OneiOS's camera
 //!   helper (`bin/oneios-camera`, started at the first request) and answers 'IDTS' (available, on, has flash, on/off
 //!   only). Off at the end.
-//! - audio: 'IDAU' (rate, channels, bits) then interleaved PCM; 16-bit PCM goes to OneiOS's AAudio helper
-//!   (`bin/oneios-audio`, One UI's audioserver), scaled by the volume link's last 'IDVL' (0..1). Other sample sizes
-//!   are read and dropped with one line.
+//! - audio: 'IDAU' (rate, channels, bits) then interleaved PCM; 16-bit integer and 32-bit float PCM go to OneiOS's
+//!   AAudio helper (`bin/oneios-audio`, One UI's audioserver), scaled by the volume link's last 'IDVL' (0..1). Other
+//!   sample sizes are read and dropped with one line.
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -256,8 +256,27 @@ pub fn scale_pcm(bytes: &[u8], gain: f32, out: &mut Vec<i16>) {
     }));
 }
 
-/// Streams 16-bit PCM from `reader` (keeping incomplete frame bytes across reads so TCP splits never misalign samples
-/// or swap stereo channels), scales by `volume`, doubles mono to stereo, and calls `sink` with interleaved stereo i16.
+/// 32-bit little-endian IEEE float PCM scaled by `gain` into 16-bit `out` (cleared first).
+pub fn scale_pcm_f32(bytes: &[u8], gain: f32, out: &mut Vec<i16>) {
+    out.clear();
+    let g = gain.clamp(0.0, 1.0);
+    out.extend(bytes.as_chunks::<4>().0.iter().map(|b| {
+        let raw = f32::from_le_bytes(*b);
+        if !raw.is_finite() || g == 0.0 {
+            return 0;
+        }
+        let scaled = (raw * g).clamp(-1.0, 1.0);
+        if scaled >= 0.0 {
+            (scaled * f32::from(i16::MAX)).round() as i16
+        } else {
+            (scaled * 32768.0).round().clamp(f32::from(i16::MIN), 0.0) as i16
+        }
+    }));
+}
+
+/// Streams 16-bit integer or 32-bit float PCM from `reader` (keeping incomplete frame bytes across reads so TCP splits
+/// never misalign samples or swap stereo channels), scales by `volume`, doubles mono to stereo, and calls `sink` with
+/// interleaved stereo i16.
 fn pump_pcm(
     mut reader: impl Read,
     f: AudioFormat,
@@ -267,12 +286,13 @@ fn pump_pcm(
     mut sink: impl FnMut(&[i16], Option<f32>),
 ) {
     let frame_bytes = f.frame_bytes().max(1);
+    let sample_bytes = (f.bits as usize / 8).max(2);
     // A normal CoreAudio write is 512 frames. A 10 ms read split each one into 480 + 32,
     // doubling packet traffic and presenting tiny "periods" to the audio clock. This is a
     // maximum, not a read_exact: forward even a short packet immediately.
     let chunk = AU_MAX_FRAMES as usize * frame_bytes;
     let mut buf = vec![0u8; chunk];
-    let mut pcm: Vec<i16> = Vec::with_capacity(chunk / 2);
+    let mut pcm: Vec<i16> = Vec::with_capacity(chunk / sample_bytes);
     let mut stereo: Vec<i16> = Vec::with_capacity(chunk);
     let mut carry = 0usize;
     loop {
@@ -299,7 +319,11 @@ fn pump_pcm(
             } else {
                 gain.min(1.0)
             };
-            scale_pcm(&buf[..usable], scale, &mut pcm);
+            if f.bits == 32 {
+                scale_pcm_f32(&buf[..usable], scale, &mut pcm);
+            } else {
+                scale_pcm(&buf[..usable], scale, &mut pcm);
+            }
             let out: &[i16] = if f.channels == 1 {
                 stereo.clear();
                 stereo.extend(pcm.iter().flat_map(|&v| [v, v]));
@@ -362,19 +386,19 @@ pub fn audio_main(
         }
     };
     logi!("ikernel: audio link: {} Hz, {} channels, {} bits", f.rate, f.channels, f.bits);
-    let playable = f.bits == 16 && (1..=2).contains(&f.channels);
+    let playable = matches!(f.bits, 16 | 32) && (1..=2).contains(&f.channels);
     if playable {
         let mut slot = speaker.lock().unwrap_or_else(|e| e.into_inner());
         let Some(output) = slot.as_mut() else { return };
         output.prepare();
     } else {
         loge!(
-            "ikernel: audio link: {} bits x {} channels is not played (16-bit mono or stereo only)",
+            "ikernel: audio link: {} bits x {} channels is not played (16-bit or 32-bit float mono or stereo only)",
             f.bits,
             f.channels
         );
     }
-    let passthrough = f.rate == 48_000 && f.channels == 2 && f.bits == 16;
+    let passthrough = f.rate == 48_000 && f.channels == 2 && matches!(f.bits, 16 | 32);
     // #551: a helper stuck in AAudio's open filled its socket and every period after was rejected: one line at the
     // first, then one summary per 10 s and one when packets are taken again, never one per packet.
     let mut rejects = RejectTally::new(10.0);
@@ -584,6 +608,58 @@ mod tests {
             |o, _| mono_got.extend_from_slice(o),
         );
         assert_eq!(mono_got, [200, 200, -300, -300]);
+    }
+
+    #[test]
+    fn f32_pcm_converts_scales_clamps_and_handles_splits() {
+        let samples = [0.0f32, 0.5, -0.5, 1.0, -1.0, 2.0, -2.0, f32::NAN, f32::INFINITY];
+        let raw: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+        let mut out = Vec::new();
+        scale_pcm_f32(&raw, 1.0, &mut out);
+        assert_eq!(out, [0, 16384, -16384, i16::MAX, i16::MIN, i16::MAX, i16::MIN, 0, 0]);
+        scale_pcm_f32(&raw, 0.5, &mut out);
+        assert_eq!(out, [0, 8192, -8192, 16384, -16384, i16::MAX, i16::MIN, 0, 0]);
+        scale_pcm_f32(&raw, 0.0, &mut out);
+        assert_eq!(out, [0; 9]);
+
+        struct Chunked<'a> {
+            chunks: &'a [&'a [u8]],
+            idx: usize,
+        }
+        impl Read for Chunked<'_> {
+            fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+                let Some(&c) = self.chunks.get(self.idx) else { return Ok(0) };
+                self.idx += 1;
+                let n = c.len().min(out.len());
+                out[..n].copy_from_slice(&c[..n]);
+                Ok(n)
+            }
+        }
+        let stereo_raw: Vec<u8> = [0.5f32, -0.5, 1.0, -1.0].iter().flat_map(|s| s.to_le_bytes()).collect();
+        let chunks: [&[u8]; 4] = [&stereo_raw[0..3], &stereo_raw[3..7], &stereo_raw[7..11], &stereo_raw[11..16]];
+        let v = Volume::default();
+        v.set(0.5);
+        let mut got = Vec::new();
+        pump_pcm(
+            Chunked { chunks: &chunks, idx: 0 },
+            AudioFormat { rate: 48_000, channels: 2, bits: 32 },
+            true,
+            &v,
+            false,
+            |o, gain| {
+                assert!(gain.is_none());
+                assert_eq!(o.len() % 2, 0);
+                got.extend_from_slice(o);
+            },
+        );
+        assert_eq!(got, [8192, -8192, 16384, -16384]);
+
+        let mono_raw: Vec<u8> = [0.5f32, -1.0].iter().flat_map(|s| s.to_le_bytes()).collect();
+        let mut mono_got = Vec::new();
+        pump_pcm(mono_raw.as_slice(), AudioFormat { rate: 48_000, channels: 1, bits: 32 }, true, &v, false, |o, _| {
+            mono_got.extend_from_slice(o)
+        });
+        assert_eq!(mono_got, [8192, 8192, -16384, -16384]);
     }
 
     #[test]
