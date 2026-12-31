@@ -44,11 +44,21 @@ load-mapping test still used the old `Pass::check` API.
 descriptor into a fresh pass, retaining its load-op and pixel assertions.
 It is a separate test-only adaptation and replaces no upstream patch.
 CI also executes that drawable test, checking retained and cleared pixels.
-All 140 upstream and local patches applied separately from the pinned source
-archive with `git apply --check` before each application on 2026-12-31; runtime
-and prepared-source formatting passed. This is patch/format validation only.
-Regression results remain pending. No phone boot or performance improvement
-is claimed yet.
+Run `52985917298` then compiled the Android library and ran this selection:
+11 passed and 6 failed. Five shader fixtures rejected the old LLVM assembler;
+one descriptor test found `BGRA10XR` still qualifying for skipped zeroing.
+`Plan::extended` denotes Vulkan's extended-usage flag, not Metal XR emulation.
+[0045](0045-keep-emulated-scratch-initialized.patch) separately requires
+`FormatEmulation::Direct`, adds explicit single-plane XR regression coverage
+and keeps every earlier descriptor case. It replaces no upstream patch.
+
+All 141 upstream and local patches, including 0045, applied separately from
+the pinned source archive with `git apply --check` before each application on
+2026-12-31. After formatting, the replay's corrected source files matched the
+reviewed workspace. Runtime and replay `cargo fmt --all --check` and static
+invariants passed. These are source checks; the corrected GPU selection still
+needs a passing CI run. No changed GPU library is installed, and no phone boot
+or performance improvement is claimed yet.
 
 ## Integer imageblock writes
 
