@@ -1504,6 +1504,11 @@ The VPN consent flow still needs a phone test.
 The "build and release" workflow, `.github/workflows/release.yml`, builds the runtime and app. It calls
 `.github/workflows/metal-plugin.yml` for the native Reims guest. Manual runs of that workflow still build
 the hosted Metal plug-in for a selected target.
+On non-release runs, `ikernel-android` also runs the prepared Metal2Vulkan
+memoryless scratch tests on CPU Vulkan with Khronos validation and saves
+`ci-native-gpu-tests/scratch-tests.log`. These are host pixel/initialization
+checks, not M55 UI performance measurements. Release runs skip this added
+test step; run the host checks separately before releasing.
 
 ```
 plan ──┬── checks       ubuntu-24.04   submodule guard, tracked-files, invariants, bash -n, shellcheck, cargo fmt --check (~20s)
