@@ -34,3 +34,10 @@ diagnostics showed 99.97% of remaining `feedback_moves()` misses were
 `multi_sub`) and emits `around(m.whole, t.range())` barriers in `begin()` /
 `flush_away()` (with a zero-alloc fast path for single-subresource images and
 `self.moved.retain` on transfer-resolve layout switches).
+
+`0017-idroid-6026-memoryless-shaderread-transient.patch` ports iDroid `#6026`
+(`ba5bdf6`) so standalone `Memoryless` `ShaderRead | RenderTarget` scratch
+targets (97.8% / 45.8 GiB of all Test 1 clears on FD644) qualify for
+`LAZILY_ALLOCATED` transient backing, and lets `render_pass_inputs` devices
+(Turnip Adreno 644, where `tile_image_color_read` is false) use
+`COLOR_ATTACHMENT | TRANSIENT_ATTACHMENT | INPUT_ATTACHMENT` (`GENERAL`).

@@ -1994,6 +1994,7 @@ int main() {}
             ("0014-fd644-pre-move-seen-feedback-general.patch", "ONEIOS_FD644_PRE_MOVE_GENERAL"),
             ("0015-fd644-pre-move-all-general-and-diag.patch", "Fd644PreMoveMode"),
             ("0016-fd644-pre-move-multi-subresource-general.patch", "extend_pre_moved_rest"),
+            ("0017-idroid-6026-memoryless-shaderread-transient.patch", "transient_usage_candidates_for"),
         ];
         assert_eq!(m2v.len(), expected.len());
         for (patch, (name, marker)) in m2v.iter().zip(expected) {
