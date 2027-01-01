@@ -243,7 +243,7 @@ index e751144..93af9c5 100644
 +    /// Whether a GENERAL-layout colour attachment may be pre-moved to the feedback layout
 +    /// (excludes texture buffers, shadows, surfaces, aliased planes, and dma-buf over-imports).
 +    pub(crate) fn general_feedback_safe(&self) -> bool {
-+        !over_imported(self)
++        !self.over_imported()
 +            && self
 +                .inner
 +                .image_of()
