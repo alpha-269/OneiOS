@@ -1,6 +1,6 @@
-From fb255a4d46d08bd44a4e8aac90a5e0cc84b69bc9 Mon Sep 17 00:00:00 2001
+From a3901fc53d0ebc1764181b67820c5e42a1792e58 Mon Sep 17 00:00:00 2001
 From: OneiOS <oneios@localhost>
-Date: Fri, 1 Jan 2027 11:17:38 +0530
+Date: Fri, 1 Jan 2027 12:04:23 +0530
 Subject: [PATCH] FD644: pre-move seen GENERAL feedback targets at pass begin
 
 Live Test 1/2 diagnostics showed 100% of mid-pass GMEM restarts on FD644
@@ -17,8 +17,8 @@ a previously seen shape in begin().
  crates/metal2vulkan-runtime/src/device.rs     |  19 +++
  .../src/render_encoder.rs                     | 109 +++++++++++++++++-
  .../src/tests/one_path.rs                     |   5 +
- crates/metal2vulkan-runtime/src/texture.rs    |  18 +++
- 4 files changed, 149 insertions(+), 2 deletions(-)
+ crates/metal2vulkan-runtime/src/texture.rs    |  19 +++
+ 4 files changed, 150 insertions(+), 2 deletions(-)
 
 diff --git a/crates/metal2vulkan-runtime/src/device.rs b/crates/metal2vulkan-runtime/src/device.rs
 index 8656964..0e6ff35 100644
@@ -218,7 +218,7 @@ index 41746cd..93ee6a1 100644
      (
          "metal2vulkan-runtime/src/diag_trace.rs",
 diff --git a/crates/metal2vulkan-runtime/src/texture.rs b/crates/metal2vulkan-runtime/src/texture.rs
-index e751144..93af9c5 100644
+index e751144..406b88c 100644
 --- a/crates/metal2vulkan-runtime/src/texture.rs
 +++ b/crates/metal2vulkan-runtime/src/texture.rs
 @@ -6367,6 +6367,14 @@ pub(crate) fn fd644_skip_overwritten_zero(
@@ -236,18 +236,19 @@ index e751144..93af9c5 100644
  /// Whether a render pass attachment clear overwrites every texel and aspect of a
  /// single-level, single-layer, non-volume, non-view image.
  #[expect(clippy::too_many_arguments, reason = "pure guard tested directly")]
-@@ -9024,6 +9032,16 @@ impl Texture {
+@@ -9024,6 +9032,17 @@ impl Texture {
                  .is_some_and(|image| image.drawable.is_some())
      }
  
 +    /// Whether a GENERAL-layout colour attachment may be pre-moved to the feedback layout
 +    /// (excludes texture buffers, shadows, surfaces, aliased planes, and dma-buf over-imports).
 +    pub(crate) fn general_feedback_safe(&self) -> bool {
-+        !self.over_imported()
-+            && self
-+                .inner
-+                .image_of()
-+                .is_some_and(|image| image.looped() && !image.surface() && image.aliases().is_none())
++        self.inner.image_of().is_some_and(|image| {
++            image.looped()
++                && !image.surface()
++                && image.aliases().is_none()
++                && !matches!(image.backing, Backing::OverImport(_))
++        })
 +    }
 +
      /// Of a texture buffer ([`Buffer::new_texture`] of a [`TextureType::TextureBuffer`]): a
