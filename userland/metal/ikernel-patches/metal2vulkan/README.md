@@ -20,3 +20,10 @@ hit `feedback_moves()` on Android Turnip Adreno (TM) 644 in a lock-free 64-slot
 table and pre-moves safe `GENERAL` colour targets matching those shapes at pass
 begin (rollback: `ONEIOS_FD644_PRE_MOVE_GENERAL=0`). Other devices keep `0006`'s
 `GENERAL` behavior unchanged.
+
+`0015-fd644-pre-move-all-general-and-diag.patch` extends
+`ONEIOS_FD644_PRE_MOVE_GENERAL` to default to `all` on Android Turnip Adreno
+(TM) 644 (pre-moving all safe `GENERAL` `looped()` colour targets without exact
+size matching; `shape` keeps `0014`'s table, `0`/`off` rolls back) and adds
+lock-free `diag fb_miss (5s):` counters under `ONEIOS_FD644_DIAG=1` naming why
+any remaining `feedback_moves()` missed pre-move.

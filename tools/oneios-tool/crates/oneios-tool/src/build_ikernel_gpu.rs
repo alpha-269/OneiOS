@@ -1992,6 +1992,7 @@ int main() {}
             ("0012-order-every-pipeline-of-an-ordered-subpass.patch", "pub(crate) fn raster_orders_all"),
             ("0013-copy-linear-bgra-attachments-on-turnip.patch", "LinearSwappedColorAttachments"),
             ("0014-fd644-pre-move-seen-feedback-general.patch", "ONEIOS_FD644_PRE_MOVE_GENERAL"),
+            ("0015-fd644-pre-move-all-general-and-diag.patch", "Fd644PreMoveMode"),
         ];
         assert_eq!(m2v.len(), expected.len());
         for (patch, (name, marker)) in m2v.iter().zip(expected) {
