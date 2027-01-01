@@ -27,3 +27,10 @@ begin (rollback: `ONEIOS_FD644_PRE_MOVE_GENERAL=0`). Other devices keep `0006`'s
 size matching; `shape` keeps `0014`'s table, `0`/`off` rolls back) and adds
 lock-free `diag fb_miss (5s):` counters under `ONEIOS_FD644_DIAG=1` naming why
 any remaining `feedback_moves()` missed pre-move.
+
+`0016-fd644-pre-move-multi-subresource-general.patch` removes the
+`single_subresource` gate from `Fd644PreMoveMode::All` (after live Test 4
+diagnostics showed 99.97% of remaining `feedback_moves()` misses were
+`multi_sub`) and emits `around(m.whole, t.range())` barriers in `begin()` /
+`flush_away()` (with a zero-alloc fast path for single-subresource images and
+`self.moved.retain` on transfer-resolve layout switches).
