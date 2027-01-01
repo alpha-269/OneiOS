@@ -20,6 +20,7 @@ typedef struct {
     double top_offset_pt;
     double compact_scale;
     bool hide_active;
+    bool always_show;
 } ultra_island_preferences;
 
 typedef struct {

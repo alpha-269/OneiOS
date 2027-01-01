@@ -62,6 +62,10 @@ static NSHashTable<UIViewController *> *controllers;
 static UIViewController *layoutController;
 static OneiOSIslandTargets targets;
 static BOOL reportedCompact;
+static BOOL reportedAlwaysShow;
+static UIWindow *alwaysShowWindow;
+static UIView *alwaysShowPill;
+static CGRect lastCurtainStock;
 static ultra_island_preferences preferences;
 static char stateKey, apertureKey;
 static int notifyToken = NOTIFY_TOKEN_INVALID;
@@ -296,6 +300,97 @@ static void setElement(UIView *view, SEL cmd, id element)
         [state.controller.viewIfLoaded setNeedsLayout];
 }
 
+static UIWindow *findApertureWindow(void)
+{
+    if (!targets.window)
+        return nil;
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class])
+            continue;
+        for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+            if ([window isKindOfClass:targets.window])
+                return window;
+        }
+    }
+    return nil;
+}
+
+static void updateAlwaysShowPill(UIWindow *apertureWindow)
+{
+    UIWindow *anchor = apertureWindow ?: findApertureWindow();
+    UIWindowScene *scene = anchor.windowScene;
+    if (!scene) {
+        for (UIScene *s in UIApplication.sharedApplication.connectedScenes) {
+            if ([s isKindOfClass:UIWindowScene.class]) {
+                scene = (UIWindowScene *)s;
+                break;
+            }
+        }
+    }
+    id<UICoordinateSpace> space = scene.screen.coordinateSpace;
+    if (!scene || !space)
+        return;
+
+    CGRect viewport = space.bounds;
+    ultra_island_rect lens = ultra_island_cutout(viewport.size.width, viewport.size.height);
+    BOOL show = preferences.always_show &&
+        preferences.mode == ULTRA_ISLAND_PUNCH_DOT &&
+        viewport.size.width < viewport.size.height &&
+        lens.width > 0.0;
+    if (!show) {
+        if (alwaysShowWindow)
+            alwaysShowWindow.hidden = YES;
+        return;
+    }
+
+    if (!alwaysShowWindow || alwaysShowWindow.windowScene != scene) {
+        UIWindow *win = [[UIWindow alloc] initWithWindowScene:scene];
+        win.frame = viewport;
+        win.backgroundColor = UIColor.clearColor;
+        win.opaque = NO;
+        win.userInteractionEnabled = NO;
+        UIViewController *vc = [UIViewController new];
+        vc.view.frame = viewport;
+        vc.view.backgroundColor = UIColor.clearColor;
+        vc.view.opaque = NO;
+        vc.view.userInteractionEnabled = NO;
+        win.rootViewController = vc;
+        UIView *pill = [UIView new];
+        pill.backgroundColor = UIColor.blackColor;
+        pill.opaque = YES;
+        pill.userInteractionEnabled = NO;
+        pill.layer.masksToBounds = YES;
+        [vc.view addSubview:pill];
+        alwaysShowWindow = win;
+        alwaysShowPill = pill;
+        reportedAlwaysShow = NO;
+    }
+
+    ultra_island_rect stock = (lastCurtainStock.size.width > 0.0 && lastCurtainStock.size.height > 0.0)
+        ? (ultra_island_rect){lastCurtainStock.origin.x, lastCurtainStock.origin.y,
+            lastCurtainStock.size.width, lastCurtainStock.size.height}
+        : (ultra_island_rect){(viewport.size.width - 120.0) * 0.5, 11.0, 120.0, 36.0};
+    ultra_island_layout layout = ultra_island_compute(viewport.size.width, viewport.size.height,
+        stock, 1.0, false, preferences);
+    CGRect frame = layoutFrame(layout);
+    alwaysShowWindow.frame = viewport;
+    alwaysShowWindow.rootViewController.view.frame = viewport;
+    if (anchor)
+        alwaysShowWindow.windowLevel = anchor.windowLevel - 0.5;
+    else
+        alwaysShowWindow.windowLevel = UIWindowLevelStatusBar + 1.0;
+    alwaysShowPill.frame = frame;
+    alwaysShowPill.layer.cornerRadius = frame.size.height * 0.5;
+    alwaysShowWindow.hidden = NO;
+
+    if (!reportedAlwaysShow) {
+        reportedAlwaysShow = YES;
+        NSLog(@"oneios-island: always-show pill %.1fx%.1f pt at x=%.1f y=%.1f level=%.1f (anchor=%d)",
+            frame.size.width, frame.size.height, frame.origin.x, frame.origin.y,
+            alwaysShowWindow.windowLevel, anchor != nil);
+    }
+}
+
 static NSUInteger syncAperture(UIViewController *controller)
 {
     OneiOSIslandAperture *aperture = apertureFor(controller);
@@ -320,14 +415,24 @@ static NSUInteger syncAperture(UIViewController *controller)
     NSUInteger count = 0;
     BOOL applied = YES;
     aperture.compactCover = NO;
+    UIWindow *anchor = nil;
     for (unsigned i = 0; i < sizeof views / sizeof views[0]; ++i) {
         UIView *view = views[i];
         if (!view)
             continue;
         OneiOSIslandState *state = track(view, controller, view != primary);
+        if (state.curtain && state.stockFrame.size.width > 0.0 && state.stockFrame.size.height > 0.0 && view.window) {
+            id<UICoordinateSpace> space = view.window.windowScene.screen.coordinateSpace;
+            if (space && view.superview) {
+                CGRect r = [view.superview convertRect:state.stockFrame toCoordinateSpace:space];
+                lastCurtainStock = CGRectOffset(r, -CGRectGetMinX(space.bounds), -CGRectGetMinY(space.bounds));
+            }
+        }
         apply(view, state);
         if (!view.window)
             continue;
+        if (!anchor || view.window.windowLevel > anchor.windowLevel)
+            anchor = view.window;
         if (state.curtain && state.compactFrame && !CGRectEqualToRect(view.frame, state.stockFrame))
             aperture.compactCover = YES;
         ++count;
@@ -349,6 +454,7 @@ static NSUInteger syncAperture(UIViewController *controller)
         notify_post(kOneiOSIslandAppliedName);
         pendingStamp = 0;
     }
+    updateAlwaysShowPill(anchor);
     return count;
 }
 
@@ -414,7 +520,7 @@ static void reloadPreferences(NSString *source)
     NSError *readErr = nil;
     NSDictionary *plist = [NSDictionary dictionaryWithContentsOfURL:url error:&readErr];
     preferences = (ultra_island_preferences){
-        ULTRA_ISLAND_PUNCH_DOT, ULTRA_ISLAND_DEFAULT_OFFSET, ULTRA_ISLAND_DEFAULT_SCALE, false,
+        ULTRA_ISLAND_PUNCH_DOT, ULTRA_ISLAND_DEFAULT_OFFSET, ULTRA_ISLAND_DEFAULT_SCALE, false, false,
     };
     id mode = plist[@"mode"];
     if ([mode isEqual:@"off"])
@@ -424,6 +530,7 @@ static void reloadPreferences(NSString *source)
     NSNumber *offset = plist[@"topOffsetPt"];
     NSNumber *scale = plist[@"compactScale"];
     NSNumber *hideActive = plist[@"hideActive"];
+    NSNumber *alwaysShow = plist[@"alwaysShow"];
     if ([offset isKindOfClass:[NSNumber class]])
         preferences.top_offset_pt = offset.doubleValue;
     if ([scale isKindOfClass:[NSNumber class]])
@@ -432,8 +539,11 @@ static void reloadPreferences(NSString *source)
         preferences.hide_active = hideActive.boolValue;
     else if ([plist[@"expandOnLiveActivity"] isKindOfClass:[NSNumber class]])
         preferences.hide_active = ![plist[@"expandOnLiveActivity"] boolValue];
+    if ([alwaysShow isKindOfClass:[NSNumber class]])
+        preferences.always_show = alwaysShow.boolValue;
 
     reportedCompact = NO;
+    reportedAlwaysShow = NO;
     NSNumber *stamp = plist[@"updatedAtMs"];
     pendingStamp = [stamp isKindOfClass:NSNumber.class] ? stamp.unsignedLongLongValue : 0;
     if (!controllers.count)
@@ -441,13 +551,15 @@ static void reloadPreferences(NSString *source)
     NSUInteger views = 0;
     for (UIViewController *controller in controllers.allObjects)
         views += syncAperture(controller);
+    if (!views)
+        updateAlwaysShowPill(nil);
 
-    NSLog(@"oneios-island: preferences reloaded (%@) mode=%@ offset=%.2f scale=%.2f hideActive=%d views=%lu plist=%@",
+    NSLog(@"oneios-island: preferences reloaded (%@) mode=%@ offset=%.2f scale=%.2f hideActive=%d alwaysShow=%d views=%lu plist=%@",
         source ?: @"unknown",
         preferences.mode == ULTRA_ISLAND_STANDARD ? @"standard" :
             (preferences.mode == ULTRA_ISLAND_OFF ? @"off" : @"punch_dot"),
         preferences.top_offset_pt, preferences.compact_scale, preferences.hide_active,
-        (unsigned long)views,
+        preferences.always_show, (unsigned long)views,
         plist ? @"ok" : (readErr ? readErr.localizedDescription : @"defaults"));
 }
 
@@ -661,6 +773,8 @@ static void installHooks(void)
             UIViewController *owner = islandControllerInWindow(targets, note.object);
             if (owner)
                 syncAperture(owner);
+            else if (preferences.always_show)
+                updateAlwaysShowPill(nil);
         }];
     installWakeSocket();
     reloadPreferences(@"init");
@@ -677,6 +791,16 @@ static void initialize(void)
         if (!bundleId || [bundleId caseInsensitiveCompare:@"com.apple.springboard"] != NSOrderedSame)
             return;
         const char *model = getenv("ONEIOS_ULTRA_MODEL");
+        NSString *plistModel = nil;
+        if (!model || !model[0]) {
+            NSDictionary *plist = [NSDictionary dictionaryWithContentsOfURL:
+                [NSURL fileURLWithPath:kOneiOSIslandPrefsPath] error:nil];
+            id value = plist[@"model"];
+            if ([value isKindOfClass:NSString.class]) {
+                plistModel = value;
+                model = plistModel.UTF8String;
+            }
+        }
         if (!ultra_island_supported_model(model)) {
             NSLog(@"oneios-island: skipped in %@ (unsupported ONEIOS_ULTRA_MODEL=%s)",
                 bundleId, model ? model : "(unset)");

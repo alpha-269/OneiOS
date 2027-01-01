@@ -6,7 +6,7 @@
 #include <stdio.h>
 
 static const ultra_island_preferences compact = {
-    ULTRA_ISLAND_PUNCH_DOT, ULTRA_ISLAND_DEFAULT_OFFSET, ULTRA_ISLAND_DEFAULT_SCALE, false,
+    ULTRA_ISLAND_PUNCH_DOT, ULTRA_ISLAND_DEFAULT_OFFSET, ULTRA_ISLAND_DEFAULT_SCALE, false, false,
 };
 
 static void same(double a, double b)
@@ -36,6 +36,7 @@ static void test_models(void)
     assert(ultra_island_supported_model("SM-S928B"));
     assert(ultra_island_supported_model("SM-S938U"));
     assert(ultra_island_supported_model("SM-S948B"));
+    assert(ultra_island_supported_model("SM-M558B"));
     assert(!ultra_island_supported_model("SM-S942U1"));
     assert(!ultra_island_supported_model("iPhone18,2"));
     assert(!ultra_island_supported_model(NULL));
@@ -94,15 +95,15 @@ static void test_default_layout(void)
 
 static void test_tiers_and_clamps(void)
 {
-    const double widths[] = {480, 440, 440, 360};
-    const double heights[] = {1040, 2860.0 / 3.0, 956, 780};
+    const double widths[] = {480, 440, 440, 360, 360};
+    const double heights[] = {1040, 2860.0 / 3.0, 956, 780, 800};
     for (unsigned i = 0; i < sizeof widths / sizeof widths[0]; ++i) {
         double width = widths[i];
         double height = heights[i];
         ultra_island_rect stock = {(width - 120) / 2, 13, 120, 38};
         ultra_island_rect lens = ultra_island_cutout(width, height);
-        ultra_island_preferences low = {ULTRA_ISLAND_PUNCH_DOT, -1000, -2, false};
-        ultra_island_preferences high = {ULTRA_ISLAND_PUNCH_DOT, 1000, 2, false};
+        ultra_island_preferences low = {ULTRA_ISLAND_PUNCH_DOT, -1000, -2, false, false};
+        ultra_island_preferences high = {ULTRA_ISLAND_PUNCH_DOT, 1000, 2, false, false};
         ultra_island_rect small = ultra_island_compute(width, height, stock, 1, false, low).frame;
         ultra_island_rect big = ultra_island_compute(width, height, stock, 1, false, high).frame;
         same(small.width, 36);
@@ -116,8 +117,8 @@ static void test_tiers_and_clamps(void)
 static void test_modes_and_activity(void)
 {
     ultra_island_rect stock = {180, 12, 120, 36};
-    ultra_island_preferences off = {ULTRA_ISLAND_OFF, -5.5, 0.5, false};
-    ultra_island_preferences standard = {ULTRA_ISLAND_STANDARD, -5.5, 0.5, true};
+    ultra_island_preferences off = {ULTRA_ISLAND_OFF, -5.5, 0.5, false, false};
+    ultra_island_preferences standard = {ULTRA_ISLAND_STANDARD, -5.5, 0.5, true, false};
     stock_frame(ultra_island_compute(480, 1040, stock, 0.8, false, standard), stock, 0.8);
     stock_frame(ultra_island_compute(480, 1040, stock, 0.8, false, off), stock, 0);
     stock_frame(ultra_island_compute(480, 1040, stock, 0.8, true, off), stock, 0.8);
@@ -137,7 +138,7 @@ static void test_modes_and_activity(void)
 static void test_nonfinite_preferences(void)
 {
     ultra_island_rect stock = {180, 12, 120, 36};
-    ultra_island_preferences invalid = {ULTRA_ISLAND_PUNCH_DOT, NAN, INFINITY, false};
+    ultra_island_preferences invalid = {ULTRA_ISLAND_PUNCH_DOT, NAN, INFINITY, false, false};
     ultra_island_layout expected = ultra_island_compute(480, 1040, stock, 1, false, compact);
     stock_frame(ultra_island_compute(480, 1040, stock, 1, false, invalid), expected.frame, 1);
 }
@@ -166,6 +167,24 @@ static void test_slider_travel_and_curtains(void)
         (ultra_island_rect){178, 5.5, 124, 26}, 1);
 }
 
+static void test_m55_cutout(void)
+{
+    ultra_island_rect lens = ultra_island_cutout(360, 800);
+    same(lens.y, 20.0 / 3.0);
+    same(lens.width, 62.0 / 3.0);
+    same(lens.height, 62.0 / 3.0);
+    same(lens.x + lens.width / 2.0, 180.0);
+    same(lens.y + lens.height / 2.0, 17.0);
+    ultra_island_rect stock = {120, 11, 120, 36};
+    ultra_island_preferences m55 = {ULTRA_ISLAND_PUNCH_DOT, -6.0, 0.65, false, true};
+    ultra_island_layout result = ultra_island_compute(360, 800, stock, 1.0, false, m55);
+    same(result.frame.y, 5.0);
+    same(result.frame.width, 78.0);
+    same(result.frame.height, 24.0);
+    same(result.frame.y + result.frame.height / 2.0, 17.0);
+    covers(result.frame, lens, 360);
+}
+
 int main(void)
 {
     test_models();
@@ -175,6 +194,7 @@ int main(void)
     test_modes_and_activity();
     test_nonfinite_preferences();
     test_slider_travel_and_curtains();
-    puts("ultra-island geometry: 7 tests passed");
+    test_m55_cutout();
+    puts("ultra-island geometry: 8 tests passed");
     return 0;
 }

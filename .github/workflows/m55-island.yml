@@ -1,0 +1,62 @@
+name: m55-ultra-island
+
+on:
+  push:
+    branches: [m55-island]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-island:
+    runs-on: xcode-27
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Host geometry checks
+        run: |
+          set -euo pipefail
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined \
+            userland/ultra-island/ultra_island_geometry.c \
+            userland/ultra-island/test_ultra_island.c \
+            -lm -o /tmp/test-geometry
+          /tmp/test-geometry
+
+      - name: Build and sign liboneios-ultra-island.dylib (arm64e)
+        run: |
+          set -euo pipefail
+          sdk=$(xcrun --sdk iphoneos --show-sdk-path)
+          ver=$(sed -n 's/.*"Version" *: *"\([0-9.]*\)".*/\1/p' "$sdk/SDKSettings.json" | head -1)
+          case "$ver" in
+            2[7-9]*|[3-9][0-9]*) min=27.0 ;;
+            *) min=${ver%.*}; [ -n "$min" ] || min=26.0 ;;
+          esac
+          echo "iPhoneOS SDK $ver -> target arm64e-apple-ios$min"
+          mkdir -p out
+          xcrun --sdk iphoneos clang \
+            -target "arm64e-apple-ios$min" \
+            -isysroot "$sdk" \
+            -O2 -Wall -Wextra -Werror -fobjc-arc -dynamiclib \
+            -install_name /usr/local/lib/liboneios-ultra-island.dylib \
+            -framework Foundation -framework UIKit -framework CoreGraphics \
+            userland/ultra-island/ultra_island_geometry.c \
+            userland/ultra-island/UltraIslandTweak.m \
+            -o out/liboneios-ultra-island.dylib
+          codesign --force --sign - --identifier org.oneios.UltraIsland out/liboneios-ultra-island.dylib
+          codesign --verify out/liboneios-ultra-island.dylib
+          xcrun lipo out/liboneios-ultra-island.dylib -verify_arch arm64e
+          otool -L out/liboneios-ultra-island.dylib
+          shasum -a 256 out/liboneios-ultra-island.dylib > out/liboneios-ultra-island.dylib.sha256
+          cat out/liboneios-ultra-island.dylib.sha256
+          ls -lh out/liboneios-ultra-island.dylib
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: m55-ultra-island
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            out/liboneios-ultra-island.dylib
+            out/liboneios-ultra-island.dylib.sha256

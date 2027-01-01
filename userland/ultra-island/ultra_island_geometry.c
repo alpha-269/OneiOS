@@ -12,7 +12,8 @@ static double clamp(double value, double lo, double hi)
 bool ultra_island_supported_model(const char *model)
 {
     return model && (strncmp(model, "SM-S928", 7) == 0 ||
-        strncmp(model, "SM-S938", 7) == 0 || strncmp(model, "SM-S948", 7) == 0);
+        strncmp(model, "SM-S938", 7) == 0 || strncmp(model, "SM-S948", 7) == 0 ||
+        strncmp(model, "SM-M558", 7) == 0);
 }
 
 bool ultra_home_grid_enabled(const char *model, const char *enabled)
@@ -52,6 +53,13 @@ ultra_island_rect ultra_island_cutout(double width, double height)
         ratio = 440.0 / 480.0;
     else if (fabs(width - 360.0) <= 2.0 && fabs(height - 780.0) <= 2.0)
         ratio = 0.75;
+    else if (fabs(width - 360.0) <= 2.0 && fabs(height - 800.0) <= 2.0) {
+        /* SM-M558B 1080x2400 @ 2.8125 px/dp (dumpsys display):
+         * cutout top 20.0 px, diameter 62.0 px, center 51.0 px, bottom 82.0 px.
+         * Scaled 2/3 to 720x1600@2 (360x800 pt): top 6.67 pt, diameter 20.67 pt. */
+        double diameter = 62.0 / 3.0;
+        return (ultra_island_rect){(width - diameter) * 0.5, 20.0 / 3.0, diameter, diameter};
+    }
     else
         return (ultra_island_rect){0};
 
