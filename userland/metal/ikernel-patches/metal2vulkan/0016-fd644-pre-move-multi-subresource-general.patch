@@ -1,0 +1,88 @@
+From f94e97eb3eb1b9c016b357045d5efbf1896bd261 Mon Sep 17 00:00:00 2001
+From: OneiOS <oneios@localhost>
+Date: Fri, 1 Jan 2027 13:33:22 +0530
+Subject: [PATCH] FD644: pre-move multi-subresource GENERAL feedback targets
+
+---
+ .../src/render_encoder.rs                     | 37 ++++++++++++++++++-
+ 1 file changed, 36 insertions(+), 1 deletion(-)
+
+diff --git a/crates/metal2vulkan-runtime/src/render_encoder.rs b/crates/metal2vulkan-runtime/src/render_encoder.rs
+index 93e4a30..e4ef884 100644
+--- a/crates/metal2vulkan-runtime/src/render_encoder.rs
++++ b/crates/metal2vulkan-runtime/src/render_encoder.rs
+@@ -2038,7 +2038,6 @@ fn begin(
+                 }
+                 crate::texture::Fd644PreMoveMode::All => {
+                     unique
+-                        && single_subresource
+                         && t.attachment.home == vk::ImageLayout::GENERAL
+                         && t.texture.general_feedback_safe()
+                 }
+@@ -2259,6 +2258,7 @@ fn begin(
+         };
+         t.barrier(old, t.layout)
+     }));
++    extend_pre_moved_rest(&mut away, &moved, pass, false);
+     if pass.resolving {
+         away.extend(
+             (pass.resolves())
+@@ -8711,6 +8711,7 @@ impl RenderCommandEncoder {
+             };
+             t.barrier(old, t.layout)
+         }));
++        extend_pre_moved_rest(&mut away, &self.moved, &self.pass, true);
+         if self.pass.resolving {
+             away.extend(
+                 (self.pass.resolves())
+@@ -9042,6 +9043,9 @@ impl RenderCommandEncoder {
+         for t in self.pass.colors.iter_mut().flatten() {
+             let Some(r) = &mut t.resolve else { continue };
+             if t.layout != vk::ImageLayout::GENERAL {
++                if t.layout == vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT {
++                    self.moved.retain(|m| m.image != t.attachment.image);
++                }
+                 t.layout = vk::ImageLayout::TRANSFER_SRC_OPTIMAL;
+             }
+             if r.layout != vk::ImageLayout::GENERAL {
+@@ -10095,6 +10099,37 @@ fn region(area: &Area, aspects: vk::ImageAspectFlags) -> vk::ImageCopy {
+     }
+ }
+ 
++/// Emit home-to-feedback barriers for every subresource of a pre-moved image outside
++/// the attachment range(s) already moved by the caller's target barriers.
++fn extend_pre_moved_rest(
++    away: &mut InlineBarriers,
++    moved: &[Moved],
++    pass: &Pass,
++    only_at_home: bool,
++) {
++    let looped = vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT;
++    for m in moved {
++        if m.home == looped || (m.whole.level_count == 1 && m.whole.layer_count == 1) {
++            continue;
++        }
++        let mut active = false;
++        let mut rest = vec![m.whole];
++        for t in pass.targets().filter(|t| t.attachment.image == m.image) {
++            if t.layout == looped && (!only_at_home || t.at_home) {
++                active = true;
++            }
++            let range = t.range();
++            rest = rest.into_iter().flat_map(|r| around(r, range)).collect();
++        }
++        if !active {
++            continue;
++        }
++        for range in rest {
++            away.push(layout_barrier(m.image, range, m.home, looped));
++        }
++    }
++}
++
+ /// `whole` but `rendered`, one level and its layers: at most four ranges, and `whole` where
+ /// `rendered` lies outside it.
+ fn around(
+-- 
+2.98.0
+

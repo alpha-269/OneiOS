@@ -1,0 +1,163 @@
+From 2e766e417f732b07dd7be62b303f8ee3b9f66251 Mon Sep 17 00:00:00 2001
+From: OneiOS <oneios@localhost>
+Date: Fri, 1 Jan 2027 14:34:05 +0530
+Subject: [PATCH] Runtime: back Memoryless ShaderRead scratch as transient on
+ render_pass_inputs (iDroid #6026)
+
+---
+ .../src/tests/memoryless.rs                   |  3 +-
+ .../src/tests/memoryless_transient.rs         | 33 +++++++++++++++--
+ crates/metal2vulkan-runtime/src/texture.rs    | 35 ++++++++++++++-----
+ 3 files changed, 59 insertions(+), 12 deletions(-)
+
+diff --git a/crates/metal2vulkan-runtime/src/tests/memoryless.rs b/crates/metal2vulkan-runtime/src/tests/memoryless.rs
+index 35f56ba..2448b11 100644
+--- a/crates/metal2vulkan-runtime/src/tests/memoryless.rs
++++ b/crates/metal2vulkan-runtime/src/tests/memoryless.rs
+@@ -1393,7 +1393,8 @@ define <{ <4 x i32> }> @fold_c4(<4 x i32> noundef %0) local_unnamed_addr {
+             run(name, &cmd);
+ 
+             let scratch = device.new_texture(&td, Some(4097)).unwrap();
+-            let may_transient = !core.feedback_loop || core.tile_image_color_read;
++            let may_transient =
++                !core.feedback_loop || core.tile_image_color_read || core.render_pass_inputs;
+             let scratch_is_tr = is_tr(&scratch);
+             assert!(
+                 may_transient || !scratch_is_tr,
+diff --git a/crates/metal2vulkan-runtime/src/tests/memoryless_transient.rs b/crates/metal2vulkan-runtime/src/tests/memoryless_transient.rs
+index e8f265f..a665589 100644
+--- a/crates/metal2vulkan-runtime/src/tests/memoryless_transient.rs
++++ b/crates/metal2vulkan-runtime/src/tests/memoryless_transient.rs
+@@ -4,7 +4,7 @@ use super::listed_tests::profile;
+ use super::{
+     checked, choose_lazily_allocated_memory_type, fd644_skip_overwritten_zero,
+     fd644_skip_scratch_zero, form, image_overwritten_whole, lazily_allocated_memory_types,
+-    skip_scratch_zero, transient_usage_candidates,
++    skip_scratch_zero, transient_usage_candidates, transient_usage_candidates_for,
+ };
+ use crate::{
+     PixelFormat as PF, StorageMode as S, TextureDescriptor, TextureSwizzle, TextureType as TT,
+@@ -321,6 +321,16 @@ fn transient_usage_and_candidates_enforce_vuid_and_backing_guards() {
+         }
+         out
+     };
++    let c_rp = |d: &TextureDescriptor, reads, rp| {
++        let (_, u) = checked(d).expect("valid descriptor");
++        let mut p = form(&dev, d, u).expect("planned format");
++        p.attachment_reads = p.reads_attachments();
++        let out = transient_usage_candidates_for(d, u, lazy, reads, rp, &p);
++        for (usage, _) in out.into_iter().flatten() {
++            assert!(valid_transient_image_usage(usage));
++        }
++        out
++    };
+     let c = |d: &TextureDescriptor, reads| cands(d, lazy, reads);
+     let none = |d: &TextureDescriptor| assert!(c(d, (false, false)) == [None, None]);
+     let mk = |ty, pf, samples| {
+@@ -356,9 +366,28 @@ fn transient_usage_and_candidates_enforce_vuid_and_backing_guards() {
+     }
+     let (rt, sr) = (TU::RENDER_TARGET, TU::SHADER_READ);
+     let (sw, pv) = (TU::SHADER_WRITE, TU::PIXEL_FORMAT_VIEW);
+-    for usage in [TU::empty(), rt | sr, rt | sw, rt | pv] {
++    for usage in [TU::empty(), sr, rt | sw, rt | sr | sw, rt | pv] {
+         none(&TextureDescriptor { usage, ..color });
+     }
++    // `ShaderRead` beside `RenderTarget` still takes transient backing (iDroid #6026):
++    // a memoryless texture cannot be sampled through a shader slot (`InvalidResource`).
++    for (d, first) in [(color, (ci, L::GENERAL)), (depth, (ds | tr, ao))] {
++        let read = TextureDescriptor {
++            usage: rt | sr,
++            ..d
++        };
++        assert!(c(&read, (false, false)) == [Some(first), None]);
++        none(&TextureDescriptor {
++            storage_mode: S::Private,
++            ..read
++        });
++    }
++    let read_color = TextureDescriptor {
++        usage: rt | sr,
++        ..color
++    };
++    assert!(c_rp(&read_color, (true, false), true) == [Some((ci, L::GENERAL)), None]);
++    assert!(c_rp(&read_color, (true, false), false) == [None, None]);
+     let mut swizzled = color;
+     swizzled.swizzle.red = TextureSwizzle::Blue;
+     none(&swizzled);
+diff --git a/crates/metal2vulkan-runtime/src/texture.rs b/crates/metal2vulkan-runtime/src/texture.rs
+index 00dcd70..48e4220 100644
+--- a/crates/metal2vulkan-runtime/src/texture.rs
++++ b/crates/metal2vulkan-runtime/src/texture.rs
+@@ -6484,18 +6484,24 @@ fn skip_scratch_zero(d: &TextureDescriptor, plan: &Plan) -> bool {
+ 
+ /// Candidate `(usage, home)` pairs for backing a standalone `Memoryless` render-target texture as
+ /// a transient attachment in lazily allocated memory, in preference order.
+-pub(crate) fn transient_usage_candidates(
++///
++/// Its usage may hold `ShaderRead` beside `RenderTarget`, as Core Animation's scratch targets do
++/// (ported from iDroid #6026): a command whose function reads a memoryless texture through a slot,
++/// or whose encoder uses it as a resource, fails its command buffer and records nothing
++/// ([`CommandBufferError::InvalidResource`](crate::CommandBufferError::InvalidResource)), and it
++/// has no views, so no shader reads the image but as its own pass's attachment.
++pub(crate) fn transient_usage_candidates_for(
+     d: &TextureDescriptor,
+     usage: TextureUsage,
+     lazily_allocated: u32,
+     (feedback_loop, tile_image_color_read): (bool, bool),
++    render_pass_inputs: bool,
+     plan: &Plan,
+ ) -> [Option<(vk::ImageUsageFlags, vk::ImageLayout)>; 2] {
+     let plain_memless = d.storage_mode == StorageMode::Memoryless && lazily_allocated != 0;
+-    let render_only =
+-        usage == TextureUsage::RENDER_TARGET && d.swizzle == TextureSwizzleChannels::DEFAULT;
+-    let direct_views = !plan.read
+-        && !plan.storage
++    let render_only = usage.difference(TextureUsage::SHADER_READ) == TextureUsage::RENDER_TARGET
++        && d.swizzle == TextureSwizzleChannels::DEFAULT;
++    let direct_views = !plan.storage
+         && !plan.extended
+         && plan.alias.is_none()
+         && plan.attachment_word.is_none()
+@@ -6517,7 +6523,7 @@ pub(crate) fn transient_usage_candidates(
+         FormatEmulation::Direct | FormatEmulation::AlphaInRed
+     );
+     let color = vk::ImageUsageFlags::COLOR_ATTACHMENT | transient;
+-    if feedback_loop || tile_image_color_read {
++    if (feedback_loop && !render_pass_inputs) || tile_image_color_read {
+         let ok = !plan.attachment_reads
+             || (tile_image_color_read
+                 && in_place
+@@ -6543,6 +6549,16 @@ pub(crate) fn transient_usage_candidates(
+     }
+ }
+ 
++pub(crate) fn transient_usage_candidates(
++    d: &TextureDescriptor,
++    usage: TextureUsage,
++    lazily_allocated: u32,
++    reads: (bool, bool),
++    plan: &Plan,
++) -> [Option<(vk::ImageUsageFlags, vk::ImageLayout)>; 2] {
++    transient_usage_candidates_for(d, usage, lazily_allocated, reads, false, plan)
++}
++
+ /// Whether `e` is a memory-pressure or allocation-count failure for which transient creation
+ /// retries on the ordinary pooled allocation path.
+ fn transient_oom(e: &Error) -> bool {
+@@ -6580,9 +6596,10 @@ fn transient_plan(
+ ) -> Option<Plan> {
+     let lazy = effective_lazily_allocated(core);
+     let reads = (core.feedback_loop, core.tile_image_color_read);
+-    for (usage, home) in transient_usage_candidates(d, usage, lazy, reads, plan)
+-        .into_iter()
+-        .flatten()
++    for (usage, home) in
++        transient_usage_candidates_for(d, usage, lazy, reads, core.render_pass_inputs, plan)
++            .into_iter()
++            .flatten()
+     {
+         let c = Plan {
+             usage,
+-- 
+2.98.0
+

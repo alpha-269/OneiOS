@@ -1,0 +1,301 @@
+From 7c4bbe67f149a15371bbbfe4f90ba915d668c725 Mon Sep 17 00:00:00 2001
+From: OneiOS <oneios@localhost>
+Date: Fri, 1 Jan 2027 13:05:35 +0530
+Subject: [PATCH] FD644: pre-move all safe GENERAL feedback targets and log
+ misses
+
+---
+ crates/metal2vulkan-runtime/src/device.rs     | 25 +++--
+ .../src/render_encoder.rs                     | 98 +++++++++++++++++--
+ crates/metal2vulkan-runtime/src/texture.rs    | 79 +++++++++++++--
+ 3 files changed, 176 insertions(+), 26 deletions(-)
+
+diff --git a/crates/metal2vulkan-runtime/src/device.rs b/crates/metal2vulkan-runtime/src/device.rs
+index 0e6ff35..da120e2 100644
+--- a/crates/metal2vulkan-runtime/src/device.rs
++++ b/crates/metal2vulkan-runtime/src/device.rs
+@@ -289,8 +289,8 @@ pub(crate) struct Core {
+     /// FD644 may omit the allocation-time zero of a standalone image whose draining
+     /// submission clears the whole image before any read or unbound access.
+     pub(crate) skip_overwritten_zero: AtomicBool,
+-    /// FD644 may pre-move GENERAL colour targets whose shape previously hit `feedback_moves()`.
+-    pub(crate) pre_move_seen_feedback: bool,
++    /// FD644 mode for pre-moving safe GENERAL colour targets at pass begin.
++    pub(crate) pre_move_general: crate::texture::Fd644PreMoveMode,
+     unified_memory: bool,
+     /// Whether a command buffer binds sets 1 and 2 again before a draw or a dispatch recorded
+     /// after one of their elements was written (`Arrays::writes`): on Qualcomm's driver
+@@ -1567,8 +1567,8 @@ impl Device {
+                 "metal2vulkan: FD644 overwritten home zero: skipped when draining batch clears whole"
+             );
+         }
+-        let pre_move_seen_feedback = cfg!(target_os = "android")
+-            && crate::texture::fd644_pre_move_general(
++        let pre_move_general = if cfg!(target_os = "android") {
++            crate::texture::fd644_pre_move_general(
+                 vulkan12.driver_id,
+                 properties
+                     .properties
+@@ -1577,11 +1577,18 @@ impl Device {
+                 std::env::var("ONEIOS_FD644_PRE_MOVE_GENERAL")
+                     .ok()
+                     .as_deref(),
+-            );
+-        if pre_move_seen_feedback {
+-            eprintln!(
++            )
++        } else {
++            crate::texture::Fd644PreMoveMode::Off
++        };
++        match pre_move_general {
++            crate::texture::Fd644PreMoveMode::All => eprintln!(
++                "metal2vulkan: FD644 feedback pre-move: enabled for all safe GENERAL targets"
++            ),
++            crate::texture::Fd644PreMoveMode::Shape => eprintln!(
+                 "metal2vulkan: FD644 feedback pre-move: enabled for seen GENERAL target shapes"
+-            );
++            ),
++            crate::texture::Fd644PreMoveMode::Off => {}
+         }
+         let core = Arc::new(Core {
+             instance,
+@@ -1600,7 +1607,7 @@ impl Device {
+             lazily_allocated,
+             skip_scratch_zero: AtomicBool::new(skip_scratch_zero),
+             skip_overwritten_zero: AtomicBool::new(skip_overwritten_zero),
+-            pre_move_seen_feedback,
++            pre_move_general,
+             unified_memory,
+             rebinds_arrays,
+             dump_spirv,
+diff --git a/crates/metal2vulkan-runtime/src/render_encoder.rs b/crates/metal2vulkan-runtime/src/render_encoder.rs
+index b50e864..93e4a30 100644
+--- a/crates/metal2vulkan-runtime/src/render_encoder.rs
++++ b/crates/metal2vulkan-runtime/src/render_encoder.rs
+@@ -2027,12 +2027,22 @@ fn begin(
+                 unique,
+                 t.attachment.home,
+                 single_subresource,
+-            ) || (core.pre_move_seen_feedback
+-                && unique
+-                && single_subresource
+-                && t.attachment.home == vk::ImageLayout::GENERAL
+-                && t.texture.general_feedback_safe()
+-                && seen_feedback_shape(t.texture.descriptor()));
++            ) || match core.pre_move_general {
++                crate::texture::Fd644PreMoveMode::Off => false,
++                crate::texture::Fd644PreMoveMode::Shape => {
++                    unique
++                        && single_subresource
++                        && t.attachment.home == vk::ImageLayout::GENERAL
++                        && t.texture.general_feedback_safe()
++                        && seen_feedback_shape(t.texture.descriptor())
++                }
++                crate::texture::Fd644PreMoveMode::All => {
++                    unique
++                        && single_subresource
++                        && t.attachment.home == vk::ImageLayout::GENERAL
++                        && t.texture.general_feedback_safe()
++                }
++            };
+             if pre_move {
+                 t.layout = looped_layout;
+                 clear_owed |= t.load == vk::AttachmentLoadOp::CLEAR;
+@@ -4647,12 +4657,58 @@ impl RenderCommandEncoder {
+     /// go before it, but where the pass's load clears a moved image: the rendering begins first,
+     /// in the layouts the pass named, so the barrier orders the clear before the reads.
+     fn feedback_moves(&mut self, moves: Vec<Moved>) -> Result<(), Error> {
+-        if self.core.pre_move_seen_feedback {
++        let diag = crate::diag_trace::enabled();
++        let shape_mode = matches!(
++            self.core.pre_move_general,
++            crate::texture::Fd644PreMoveMode::Shape
++        );
++        if shape_mode || diag {
++            let looped_layout = vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT;
+             for m in &moves {
+-                for t in self.pass.targets() {
+-                    if t.attachment.image == m.image && t.texture.general_feedback_safe() {
++                let mut matched = false;
++                for t in self.pass.colors.iter().flatten() {
++                    if t.attachment.image != m.image {
++                        continue;
++                    }
++                    matched = true;
++                    if shape_mode && t.texture.general_feedback_safe() {
+                         record_feedback_shape(t.texture.descriptor());
+                     }
++                    if diag {
++                        let reason = if t.stand_in.is_some() || t.ycbcr.is_some() {
++                            1
++                        } else if self
++                            .pass
++                            .targets()
++                            .filter(|x| x.texture.hazard_id() == t.texture.hazard_id())
++                            .count()
++                            != 1
++                        {
++                            2
++                        } else if {
++                            let whole = t.texture.whole();
++                            whole.level_count != 1 || whole.layer_count != 1
++                        } {
++                            3
++                        } else if t.attachment.home == vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL {
++                            4
++                        } else if t.attachment.home != vk::ImageLayout::GENERAL {
++                            5
++                        } else {
++                            let safe_r = t.texture.general_feedback_reason();
++                            if safe_r != 0 {
++                                5 + usize::from(safe_r)
++                            } else if t.layout == looped_layout {
++                                11
++                            } else {
++                                12
++                            }
++                        };
++                        record_fb_miss(reason);
++                    }
++                }
++                if diag && !matched {
++                    record_fb_miss(0);
+                 }
+             }
+         }
+@@ -10439,6 +10495,30 @@ pub(crate) fn pre_feedback_move(
+ 
+ const ZERO_SHAPE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+ static SEEN_FEEDBACK_SHAPES: [std::sync::atomic::AtomicU64; 64] = [ZERO_SHAPE; 64];
++static FB_MISS: [std::sync::atomic::AtomicU64; 13] = [ZERO_SHAPE; 13];
++static FB_MISS_LAST_SEC: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++
++fn record_fb_miss(reason: usize) {
++    use std::sync::atomic::Ordering::Relaxed;
++    if let Some(slot) = FB_MISS.get(reason) {
++        slot.fetch_add(1, Relaxed);
++    }
++    let now = std::time::SystemTime::now()
++        .duration_since(std::time::UNIX_EPOCH)
++        .map_or(0, |d| d.as_secs());
++    let last = FB_MISS_LAST_SEC.load(Relaxed);
++    if now >= last.saturating_add(5)
++        && FB_MISS_LAST_SEC
++            .compare_exchange(last, now, Relaxed, Relaxed)
++            .is_ok()
++    {
++        let c = |i: usize| FB_MISS[i].swap(0, Relaxed);
++        eprintln!(
++            "metal2vulkan: diag fb_miss (5s): not_color={} standin_ycbcr={} not_unique={} multi_sub={} home_sro={} home_other={} no_img={} not_looped={} surface={} alias={} over_imp={} already_looped={} shape_or_other={}",
++            c(0), c(1), c(2), c(3), c(4), c(5), c(6), c(7), c(8), c(9), c(10), c(11), c(12)
++        );
++    }
++}
+ 
+ struct FnvShapeHasher(u64);
+ 
+diff --git a/crates/metal2vulkan-runtime/src/texture.rs b/crates/metal2vulkan-runtime/src/texture.rs
+index 406b88c..00dcd70 100644
+--- a/crates/metal2vulkan-runtime/src/texture.rs
++++ b/crates/metal2vulkan-runtime/src/texture.rs
+@@ -6367,12 +6367,60 @@ pub(crate) fn fd644_skip_overwritten_zero(
+     fd644_skip_scratch_zero(driver, name, setting)
+ }
+ 
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) enum Fd644PreMoveMode {
++    Off,
++    Shape,
++    All,
++}
++
+ pub(crate) fn fd644_pre_move_general(
+     driver: vk::DriverId,
+     name: &[u8],
+     setting: Option<&str>,
+-) -> bool {
+-    fd644_skip_scratch_zero(driver, name, setting)
++) -> Fd644PreMoveMode {
++    if driver != vk::DriverId::MESA_TURNIP || name != b"Turnip Adreno (TM) 644" {
++        return Fd644PreMoveMode::Off;
++    }
++    match setting {
++        None | Some("1" | "all" | "ALL" | "true") => Fd644PreMoveMode::All,
++        Some("shape" | "SHAPE") => Fd644PreMoveMode::Shape,
++        _ => Fd644PreMoveMode::Off,
++    }
++}
++
++#[cfg(test)]
++mod fd644_pre_move_tests {
++    use super::*;
++
++    #[test]
++    fn fd644_pre_move_mode_parsing() {
++        let name = b"Turnip Adreno (TM) 644";
++        assert_eq!(
++            fd644_pre_move_general(vk::DriverId::MESA_TURNIP, name, None),
++            Fd644PreMoveMode::All
++        );
++        assert_eq!(
++            fd644_pre_move_general(vk::DriverId::MESA_TURNIP, name, Some("all")),
++            Fd644PreMoveMode::All
++        );
++        assert_eq!(
++            fd644_pre_move_general(vk::DriverId::MESA_TURNIP, name, Some("1")),
++            Fd644PreMoveMode::All
++        );
++        assert_eq!(
++            fd644_pre_move_general(vk::DriverId::MESA_TURNIP, name, Some("shape")),
++            Fd644PreMoveMode::Shape
++        );
++        assert_eq!(
++            fd644_pre_move_general(vk::DriverId::MESA_TURNIP, name, Some("0")),
++            Fd644PreMoveMode::Off
++        );
++        assert_eq!(
++            fd644_pre_move_general(vk::DriverId::MESA_TURNIP, b"Turnip Adreno (TM) 740", None),
++            Fd644PreMoveMode::Off
++        );
++    }
+ }
+ 
+ /// Whether a render pass attachment clear overwrites every texel and aspect of a
+@@ -9034,13 +9082,28 @@ impl Texture {
+ 
+     /// Whether a GENERAL-layout colour attachment may be pre-moved to the feedback layout
+     /// (excludes texture buffers, shadows, surfaces, aliased planes, and dma-buf over-imports).
++    /// Returns 0 when safe, or 1..=5 identifying the blocking guard for diagnostics.
++    pub(crate) fn general_feedback_reason(&self) -> u8 {
++        let Some(image) = self.inner.image_of() else {
++            return 1;
++        };
++        if !image.looped() {
++            return 2;
++        }
++        if image.surface() {
++            return 3;
++        }
++        if image.aliases().is_some() {
++            return 4;
++        }
++        if matches!(image.backing, Backing::OverImport(_)) {
++            return 5;
++        }
++        0
++    }
++
+     pub(crate) fn general_feedback_safe(&self) -> bool {
+-        self.inner.image_of().is_some_and(|image| {
+-            image.looped()
+-                && !image.surface()
+-                && image.aliases().is_none()
+-                && !matches!(image.backing, Backing::OverImport(_))
+-        })
++        self.general_feedback_reason() == 0
+     }
+ 
+     /// Of a texture buffer ([`Buffer::new_texture`] of a [`TextureType::TextureBuffer`]): a
+-- 
+2.98.0
+
