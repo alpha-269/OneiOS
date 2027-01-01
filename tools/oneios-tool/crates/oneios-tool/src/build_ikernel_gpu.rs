@@ -1991,6 +1991,7 @@ int main() {}
             ("0011-read-a-colour-input-once.patch", "fn a_color_input_is_read_once_where_the_consumer_asks"),
             ("0012-order-every-pipeline-of-an-ordered-subpass.patch", "pub(crate) fn raster_orders_all"),
             ("0013-copy-linear-bgra-attachments-on-turnip.patch", "LinearSwappedColorAttachments"),
+            ("0014-fd644-pre-move-seen-feedback-general.patch", "ONEIOS_FD644_PRE_MOVE_GENERAL"),
         ];
         assert_eq!(m2v.len(), expected.len());
         for (patch, (name, marker)) in m2v.iter().zip(expected) {
