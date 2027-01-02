@@ -1,0 +1,57 @@
+name: m55-camera
+
+on:
+  push:
+    branches: [m55-camera]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-camera:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ANDROID_NDK_ROOT: /usr/local/lib/android/sdk/ndk/28.2.13676358
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Prepare Rust and Android NDK
+        run: |
+          set -euo pipefail
+          test -x "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android30-clang"
+          rustc --version
+          cargo --version
+          rustup target add aarch64-linux-android
+
+      - name: Host unit tests (onecamera)
+        working-directory: runtime
+        run: cargo test --locked -p onecamera --lib
+
+      - name: Compile Android unit tests (covers session.rs)
+        working-directory: runtime
+        run: cargo test --locked --no-run --target aarch64-linux-android -p onecamera --lib
+
+      - name: Build aarch64-linux-android oneios-camera
+        working-directory: runtime
+        run: |
+          set -euo pipefail
+          cargo build --locked --release --target aarch64-linux-android -p onecamera --bin oneios-camera
+          mkdir -p ../dist-camera
+          cp target/aarch64-linux-android/release/oneios-camera ../dist-camera/oneios-camera
+          "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" ../dist-camera/oneios-camera
+          "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -d ../dist-camera/oneios-camera | grep NEEDED
+          (cd ../dist-camera && sha256sum oneios-camera > oneios-camera.sha256)
+          cat ../dist-camera/oneios-camera.sha256
+          ls -la ../dist-camera/
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: oneios-camera-m55
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            dist-camera/oneios-camera
+            dist-camera/oneios-camera.sha256

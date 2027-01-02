@@ -246,7 +246,7 @@ impl Shared {
         for m in messages {
             if crate::util::verbose() != 0 {
                 static SAID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-                if SAID.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 12 {
+                if SAID.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 24 {
                     cam_log!("hidl: notify {m:?}");
                 }
             }
@@ -274,7 +274,7 @@ impl Shared {
         for r in results {
             if crate::util::verbose() != 0 {
                 static SAID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-                if SAID.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 12 {
+                if SAID.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 24 {
                     cam_log!(
                         "hidl: result frame {} partial {} fmq {} inline {}B buffers {:?}",
                         r.frame,
@@ -1455,19 +1455,23 @@ impl Drop for Session {
 /// sensor. One spare over the minimum.
 const PREVIEW_INFLIGHT: usize = 5;
 
-/// How many preview requests may be out at once: [`PREVIEW_INFLIGHT`] or what the HAL allows when that is lower, or
-/// `ONEIOS_CAMERA_INFLIGHT` (1..) when that is lower still. `preview_latency` and camctl's `latency:` line measure what
-/// a value gives.
+/// How many preview requests may be out at once: [`PREVIEW_INFLIGHT`] (capped by what the HAL allows) by default,
+/// or `ONEIOS_CAMERA_INFLIGHT` (1..=`hal_max`, capped by `MAX_BUFFERS - 1`) to match deeper vendor pipelines such as
+/// Qualcomm CamX `pipelineMaxDepth=8`. `preview_latency` and camctl's `latency:` line measure what a value gives.
+fn inflight_cap_for(hal_max: u32, asked: Option<&str>) -> usize {
+    let ceiling = (hal_max.max(1) as usize).min(MAX_BUFFERS - 1);
+    match asked.and_then(|v| v.trim().parse::<usize>().ok()) {
+        Some(n) if n >= 1 => n.min(ceiling),
+        _ => PREVIEW_INFLIGHT.min(ceiling),
+    }
+}
+
 fn inflight_cap(hal_max: u32) -> usize {
-    let hal = (hal_max.max(1) as usize).min(MAX_BUFFERS - 1).min(PREVIEW_INFLIGHT);
     // A file beside the other test files does the same for `phone camera-capture`, which cannot pass an environment.
     let asked = std::env::var("ONEIOS_CAMERA_INFLIGHT")
         .ok()
         .or_else(|| std::fs::read_to_string("/data/local/tmp/oneios-camera-inflight").ok());
-    match asked.and_then(|v| v.trim().parse::<usize>().ok()) {
-        Some(n) if n >= 1 => n.min(hal),
-        _ => hal,
-    }
+    inflight_cap_for(hal_max, asked.as_deref())
 }
 
 /// Shutter-to-ring delay of the preview frames, logged every [`preview_latency::EVERY`] frames: average, worst and
@@ -1625,5 +1629,17 @@ mod tests {
     fn callback_tokens_name_the_3_2_interface() {
         assert_eq!(CALLBACK.to_bytes(), b"android.hardware.camera.device@3.2::ICameraDeviceCallback");
         assert_eq!(SESSION.to_bytes(), b"android.hardware.camera.device@3.2::ICameraDeviceSession");
+    }
+
+    #[test]
+    fn inflight_cap_respects_hal_ceiling_and_override() {
+        assert_eq!(inflight_cap_for(8, None), PREVIEW_INFLIGHT);
+        assert_eq!(inflight_cap_for(3, None), 3);
+        assert_eq!(inflight_cap_for(0, None), 1);
+        assert_eq!(inflight_cap_for(8, Some("8")), 8);
+        assert_eq!(inflight_cap_for(8, Some(" 16\n")), 8);
+        assert_eq!(inflight_cap_for(20, Some("16")), MAX_BUFFERS - 1);
+        assert_eq!(inflight_cap_for(8, Some("4")), 4);
+        assert_eq!(inflight_cap_for(8, Some("0")), PREVIEW_INFLIGHT);
     }
 }
