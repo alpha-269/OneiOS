@@ -55,3 +55,4 @@ jobs:
           path: |
             dist-camera/oneios-camera
             dist-camera/oneios-camera.sha256
+
